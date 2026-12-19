@@ -25,7 +25,7 @@ textarea{resize:none}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script>
-const {useState,useEffect,useRef,createElement:h}=React;
+const {useState,useEffect,useRef,useMemo,createElement:h}=React;
 
 // ─────────────────────────────────────────────
 // CONFIG
@@ -68,7 +68,6 @@ const EU=[
   {name:"Weighted Pull-ups",     tag:"pull",sets:4,reps:5, weight:0,  unit:"BW",   note:"Primary target. Once bodyweight clean, add 5kg plate. Currently −10kg assist"},
   {name:"DB Bench Press",        tag:"push",sets:4,reps:6, weight:28, unit:"kg",   note:"Strength focus. 4×6 at 28kg → unlock 30kg. Add 2kg when 4×6 clean"},
   {name:"Seated Row Machine",    tag:"pull",sets:4,reps:8, weight:60, unit:"kg",   note:"Horizontal pull. Full scapular retraction. Progress to 70kg"},
-  {name:"Chest-Supported Row",   tag:"pull",sets:3,reps:10,weight:16, unit:"kg",   note:"Mid-back thickness. Progress to 18kg when 3×10 easy"},
   {name:"Incline DB Press",      tag:"push",sets:3,reps:8, weight:22, unit:"kg",   note:"Upper chest. 3×8 before 24kg"},
   {name:"Lat Pulldown",          tag:"pull",sets:3,reps:8, weight:60, unit:"kg",   note:"Vertical pull volume. Progress to 70kg"},
   {name:"Lateral Raises",        tag:"push",sets:3,reps:15,weight:10, unit:"kg",   note:"Shoulder stability. 3×15 before 12kg"},
@@ -151,6 +150,58 @@ const loadDay=(date)=>ld("d4_"+fmtKey(date));
 const saveG=(k,v)=>sv("g4_"+k,v);
 const loadG=(k,def)=>{const v=ld("g4_"+k);return v!==null?v:def;};
 const emptyDay=()=>({weight:"",sleepScore:"",bedtime:"",coffees:0,omega3:0,ltheanine:0,creatine:0,magnesium:0,electrolytes:0,meals:[],exs:[],trainingType:"upper",notes:""});
+
+// ─────────────────────────────────────────────
+// TRAINING HISTORY
+// A ticked (done) exercise counts as a logged session.
+// ─────────────────────────────────────────────
+const dayKeys=()=>{const out=[];try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&/^d4_\d{4}-\d{2}-\d{2}$/.test(k))out.push(k.slice(3));}}catch{}return out.sort();};
+// liveDate/liveExs: the day on screen, whose newest state may not be in localStorage yet
+const trainingHistory=(liveDate,liveExs)=>{
+  const hist={};
+  const keys=dayKeys();
+  if(liveDate&&!keys.includes(liveDate))keys.push(liveDate);
+  keys.sort().forEach(dk=>{
+    const d=dk===liveDate?{exs:liveExs}:loadDay(dk);
+    (d&&Array.isArray(d.exs)?d.exs:[]).forEach(e=>{
+      if(!e||!e.done||!e.name)return;
+      const w=Number(e.weight);
+      (hist[e.name]=hist[e.name]||[]).push({dk,weight:Number.isFinite(w)?w:0,sets:+e.sets||0,reps:+e.reps||0,unit:e.unit||"kg"});
+    });
+  });
+  return hist;
+};
+// Latest logged weight per exercise from days strictly before `date`
+const lastWeights=(date)=>{
+  const out={};
+  dayKeys().filter(dk=>dk<fmtKey(date)).reverse().forEach(dk=>{
+    const d=loadDay(dk);
+    (d&&Array.isArray(d.exs)?d.exs:[]).forEach(e=>{
+      if(e&&e.done&&e.name&&out[e.name]===undefined&&e.weight!==""&&Number.isFinite(Number(e.weight)))out[e.name]=Number(e.weight);
+    });
+  });
+  return out;
+};
+const templateFor=t=>t==="lower"?EL:t==="custom"?[]:EU;
+const freshExs=(t,date)=>{const last=lastWeights(date);return templateFor(t).map(e=>({...e,weight:last[e.name]!==undefined?last[e.name]:e.weight,done:false}));};
+// Untouched template day (nothing ticked, no notes, weights still the defaults) → safe to refill from history
+const isPristine=(exs,t)=>{
+  const tpl=templateFor(t);
+  if(!tpl.length||!exs||exs.length!==tpl.length)return false;
+  return exs.every((e,i)=>e.name===tpl[i].name&&!e.done&&(!e.note||e.note===tpl[i].note)&&Number(e.weight)===tpl[i].weight);
+};
+// Exercises dropped from the program: removed from saved days unless they were actually logged
+const RETIRED_EXS=["Chest-Supported Row"];
+const exsForDay=(d,date)=>{
+  const t=(d&&d.trainingType)||"upper";
+  if(d&&Array.isArray(d.exs)&&d.exs.length)d={...d,exs:d.exs.filter(e=>e.done||!RETIRED_EXS.includes(e.name))};
+  if(!d||!d.exs||!d.exs.length)return t==="custom"&&d&&d.exs?[]:freshExs(t,date);
+  if(isPristine(d.exs,t)){
+    const fresh=freshExs(t,date);
+    return d.exs.map((e,i)=>({...e,weight:fresh[i].weight}));
+  }
+  return d.exs;
+};
 
 // ─────────────────────────────────────────────
 // LUSTIG SCORE
@@ -331,6 +382,65 @@ function TrendChart({data,metrics,hidden,onToggle}){
           h("span",{style:{fontSize:10,color:"#94a3b8"}},latest===null?"—":`${latest}${m.unit}`)
         );
       })
+    )
+  );
+}
+
+// ─────────────────────────────────────────────
+// STRENGTH PROGRESS (Train tab)
+// Weight per logged (ticked) session + Epley estimated 1RM, same kg scale.
+// ─────────────────────────────────────────────
+const e1rm=(w,r)=>r>1?w*(1+r/30):w;
+const fmtKg=v=>Math.round(v*10)/10;
+function StrengthProgress({history,preferred,selected,onSelect}){
+  const names=Object.keys(history).filter(n=>history[n].some(p=>p.weight>0)).sort((a,b)=>history[b].length-history[a].length||a.localeCompare(b));
+  if(!names.length)return h("div",{style:{fontSize:12,color:"#94a3b8",lineHeight:1.5}},"Tick ✓ an exercise with a weight to start building your strength history.");
+  const cur=names.includes(selected)?selected:(preferred.find(n=>names.includes(n))||names[0]);
+  // one point per day: heaviest ticked entry that day
+  const byDay={};
+  history[cur].filter(p=>p.weight>0).forEach(p=>{if(!byDay[p.dk]||p.weight>byDay[p.dk].weight)byDay[p.dk]=p;});
+  const pts=Object.values(byDay).sort((a,b)=>a.dk<b.dk?-1:1).map(p=>({...p,est:e1rm(p.weight,p.reps)}));
+  const n=pts.length,first=pts[0],last=pts[n-1];
+  const best=pts.reduce((m,p)=>p.weight>m.weight?p:m,first);
+  const diff=fmtKg(last.weight-first.weight);
+  const W=320,H=150,padL=26,padR=8,padT=10,padB=18,innerW=W-padL-padR,innerH=H-padT-padB;
+  const lo=Math.min(...pts.map(p=>p.weight)),hi=Math.max(...pts.map(p=>p.est));
+  const span=Math.max(1,hi-lo),yMin=Math.max(0,lo-span*0.15),yMax=hi+span*0.15;
+  const t0=new Date(first.dk+"T12:00:00").getTime(),t1=new Date(last.dk+"T12:00:00").getTime();
+  const xAt=p=>n<=1||t1===t0?padL+innerW/2:padL+(new Date(p.dk+"T12:00:00").getTime()-t0)/(t1-t0)*innerW;
+  const yAt=v=>padT+innerH*(1-(v-yMin)/(yMax-yMin));
+  const line=k=>pts.map((p,i)=>`${i?"L":"M"}${xAt(p).toFixed(1)} ${yAt(p[k]).toFixed(1)}`).join(" ");
+  const fmtX=dk=>new Date(dk+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short"});
+  const ticks=[yMin,(yMin+yMax)/2,yMax];
+  const unit=last.unit||"kg";
+  const stat=(l,v,c)=>h("div",{style:{background:"#f8fafc",borderRadius:9,padding:"7px 6px",textAlign:"center"}},
+    h("div",{style:{fontSize:9,color:"#64748b",fontWeight:600,marginBottom:2}},l),
+    h("div",{style:{fontSize:14,fontWeight:800,color:c||"#0f172a"}},v));
+  return h("div",null,
+    h("div",{style:{display:"flex",gap:6,overflowX:"auto",paddingBottom:6,marginBottom:8}},
+      ...names.map(nm=>h("button",{key:nm,onClick:()=>onSelect(nm),style:{...btn(nm===cur?"#0f172a":"#f1f5f9",nm===cur?"white":"#475569"),padding:"6px 10px",fontSize:11,flexShrink:0,whiteSpace:"nowrap"}},nm))
+    ),
+    h("div",{style:{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:6,marginBottom:10}},
+      stat("Latest",`${fmtKg(last.weight)}${unit}`),
+      stat("Best",`${fmtKg(best.weight)}${unit}`),
+      stat("Change",`${diff>0?"+":""}${diff}${unit}`,diff>0?"#16a34a":diff<0?"#dc2626":"#0f172a"),
+      stat("Sessions",n)
+    ),
+    h("svg",{viewBox:`0 0 ${W} ${H}`,style:{width:"100%",height:"auto",display:"block"},role:"img","aria-label":`${cur} weight over time`},
+      ...ticks.map((v,i)=>h("g",{key:"t"+i},
+        h("line",{x1:padL,x2:W-padR,y1:yAt(v).toFixed(1),y2:yAt(v).toFixed(1),stroke:"#f1f5f9",strokeWidth:1}),
+        h("text",{x:padL-4,y:(yAt(v)+3).toFixed(1),textAnchor:"end",fontSize:8,fill:"#94a3b8"},Math.round(v)))),
+      n>1&&h("path",{d:line("est"),fill:"none",stroke:"#94a3b8",strokeWidth:1.5,strokeDasharray:"4 3"}),
+      n>1&&h("path",{d:line("weight"),fill:"none",stroke:"#2563eb",strokeWidth:2.2,strokeLinejoin:"round",strokeLinecap:"round"}),
+      ...pts.map((p,i)=>h("circle",{key:"c"+i,cx:xAt(p).toFixed(1),cy:yAt(p.weight).toFixed(1),r:p===best?3.6:2.6,fill:p===best?"#f59e0b":"#2563eb"},
+        h("title",null,`${fmtX(p.dk)}: ${fmtKg(p.weight)}${unit} × ${p.sets}×${p.reps} (est. 1RM ${fmtKg(p.est)}${unit})`))),
+      h("text",{x:padL,y:H-4,textAnchor:"start",fontSize:8,fill:"#94a3b8"},fmtX(first.dk)),
+      n>1&&h("text",{x:W-padR,y:H-4,textAnchor:"end",fontSize:8,fill:"#94a3b8"},fmtX(last.dk))
+    ),
+    h("div",{style:{display:"flex",gap:12,flexWrap:"wrap",marginTop:6,fontSize:10,color:"#64748b"}},
+      h("span",null,h("span",{style:{display:"inline-block",width:12,height:3,background:"#2563eb",borderRadius:2,marginRight:5,verticalAlign:"middle"}}),"Working weight"),
+      h("span",null,h("span",{style:{display:"inline-block",width:12,borderTop:"2px dashed #94a3b8",marginRight:5,verticalAlign:"middle"}}),`Est. 1RM ${fmtKg(last.est)}${unit}`),
+      h("span",null,h("span",{style:{display:"inline-block",width:7,height:7,background:"#f59e0b",borderRadius:"50%",marginRight:5,verticalAlign:"middle"}}),"Best")
     )
   );
 }
@@ -517,7 +627,7 @@ function App(){
   const isToday=viewDate===todayStr();
 
   const [day,setDay]=useState(()=>loadDay(todayStr())||emptyDay());
-  const [exs,setExs]=useState(()=>{const d=loadDay(todayStr());return d&&d.exs&&d.exs.length?d.exs:EU.map(e=>({...e,done:false}));});
+  const [exs,setExs]=useState(()=>exsForDay(loadDay(todayStr()),todayStr()));
 
   const [rebootStreak,setRebootStreak]=useState(()=>loadG("rebootStreak",0));
   const [rebootStart,setRebootStart]=useState(()=>loadG("rebootStart",""));
@@ -540,13 +650,14 @@ function App(){
   const [syncState,setSyncState]=useState({state:"starting",message:"Starting sync…",lastSynced:null});
   const [logRange,setLogRange]=useState(()=>loadG("logRange",14));
   const [chartHidden,setChartHidden]=useState({});
+  const [strengthEx,setStrengthEx]=useState(()=>loadG("strengthEx",""));
   const cameraRef=useRef();
   const libraryRef=useRef();
 
   useEffect(()=>{
     const d=loadDay(viewDate)||emptyDay();
     setDay(d);
-    setExs(d.exs&&d.exs.length?d.exs:EU.map(e=>({...e,done:false})));
+    setExs(exsForDay(loadDay(viewDate),viewDate));
   },[viewDate]);
 
   useEffect(()=>{
@@ -563,12 +674,13 @@ function App(){
   useEffect(()=>{saveG("progWeights",progWeights);},[progWeights]);
   useEffect(()=>{saveG("foodLibrary",foodLibrary);},[foodLibrary]);
   useEffect(()=>{saveG("logRange",logRange);},[logRange]);
+  useEffect(()=>{saveG("strengthEx",strengthEx);},[strengthEx]);
 
   useEffect(()=>{
     window.__athleteReload=()=>{
       const d=loadDay(viewDate)||emptyDay();
       setDay(d);
-      setExs(d.exs&&d.exs.length?d.exs:EU.map(e=>({...e,done:false})));
+      setExs(exsForDay(loadDay(viewDate),viewDate));
       setRebootStreak(loadG("rebootStreak",0));
       setRebootStart(loadG("rebootStart",""));
       setProgDay(loadG("progDay","A"));
@@ -583,7 +695,7 @@ function App(){
 
   const switchT=(t)=>{
     if(t==="custom"){setExs([]);upd("trainingType","custom");}
-    else{setExs((t==="upper"?EU:EL).map(e=>({...e,done:false})));upd("trainingType",t);}
+    else{setExs(freshExs(t,viewDate));upd("trainingType",t);}
   };
 
   const foodKey=(f)=>f.id||f.name;
@@ -673,6 +785,7 @@ function App(){
   ];
 
   const curProg=progDay==="A"?PROGRAM_A:PROGRAM_B;
+  const strengthHistory=useMemo(()=>tab==="train"?trainingHistory(viewDate,exs):{},[tab,exs,viewDate,syncState.lastSynced]);
   const updProgWeight=(name,val)=>setProgWeights(p=>({...p,[name]:val}));
   const getProgWeight=(ex)=>progWeights[ex.name]!==undefined?progWeights[ex.name]:ex.weight;
 
@@ -920,6 +1033,10 @@ function App(){
           h("textarea",{rows:2,placeholder:"Note / goal for this exercise (optional)",value:cex.note,onChange:e=>setCex(p=>({...p,note:e.target.value})),style:{...inp,fontSize:12,marginBottom:8}}),
           h("button",{onClick:addCEx,style:{...btn("#10b981","white"),width:"100%",padding:11}},"Add to session")
         )
+      ),
+      h("div",{style:card},
+        h("div",{style:stt},"Strength Progress"),
+        h(StrengthProgress,{history:strengthHistory,preferred:exs.map(e=>e.name),selected:strengthEx,onSelect:setStrengthEx})
       )
     ),
 
