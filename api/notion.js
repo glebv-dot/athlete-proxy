@@ -11,8 +11,8 @@ export default async function handler(req, res) {
   if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
-  // Optional shared-secret auth: enforced once APP_SECRET is set in Vercel env
-  if (process.env.APP_SECRET && req.headers["x-app-key"] !== process.env.APP_SECRET) {
+  // Needs its own key, APP_SECRET in the Vercel env. Without one set, nobody gets in.
+  if (!process.env.APP_SECRET || req.headers["x-app-key"] !== process.env.APP_SECRET) {
     return res.status(401).json({ error: "Unauthorized" });
   }
 
