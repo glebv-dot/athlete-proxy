@@ -624,7 +624,10 @@ ${exLines}${day.notes?"\nNotes:\n  "+day.notes:""}`;
 // ─────────────────────────────────────────────
 // MEAL PLAN (Meals tab)
 // Plan content is never written in this file: it comes from the synced global
-// "mealPlan" and the app only reads it. Replace that value for a new plan. Shape:
+// "mealPlan" and the app only reads it. It is gzipped JSON, encrypted (AES-GCM, key
+// derived with PBKDF2-SHA256 from the plan password) as base64 strings:
+//   {id, iter, salt, iv, data}
+// The password is entered once per device and never synced. Decrypted shape:
 //   {id, title, summary, avg:{cal,protein},
 //    days:[{date:"YYYY-MM-DD", tag, cal, protein, meals:[{slot, name, recipe}],
 //           extra:{name, cal, protein}}],   extra = optional snack the user can add
@@ -634,10 +637,21 @@ ${exLines}${day.notes?"\nNotes:\n  "+day.notes:""}`;
 //    shoppingNote, shopping:[{group, items:[""]}],
 //    notes:[{title, items:[{title, text, url}]}]}
 // meals[].recipe is a recipes[].id. Every part except id and days is optional.
-// Ticked shopping items and added extras are kept in "mealPlanChecks" and reset with a new id.
+// Ticked shopping items and added extras are kept in "mealPlanChecks" by position,
+// not by name, because that value is not encrypted. They reset with a new id.
 // ─────────────────────────────────────────────
 const arr=v=>Array.isArray(v)?v:[];
-const validPlan=p=>p&&typeof p==="object"&&p.id&&Array.isArray(p.days)?p:null;
+const PLAN_KEY="ath_plan_password"; // no g4_ prefix, so it stays on this device
+const storedPlan=()=>{const p=loadG("mealPlan",null);return p&&p.id&&p.data&&p.salt&&p.iv?p:null;};
+const fromB64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+async function decryptPlan(stored,password){
+  const base=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveKey"]);
+  const key=await crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt:fromB64(stored.salt),iterations:stored.iter},base,{name:"AES-GCM",length:256},false,["decrypt"]);
+  const zipped=await crypto.subtle.decrypt({name:"AES-GCM",iv:fromB64(stored.iv)},key,fromB64(stored.data));
+  const plan=JSON.parse(await new Response(new Blob([zipped]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
+  if(!Array.isArray(plan.days))throw new Error("Invalid plan");
+  return{...plan,id:stored.id};
+}
 const loadPlanChecks=plan=>{const c=loadG("mealPlanChecks",null);return plan&&c&&c.id===plan.id&&c.items?c.items:{};};
 const planText={fontSize:13,color:"#334155",lineHeight:1.55};
 const planMacros=x=>[x.cal&&`${x.cal.toLocaleString("en-GB")} kcal`,x.protein&&`${x.protein} g protein`].filter(Boolean).join(" · ");
@@ -652,6 +666,37 @@ function PlanNote({title,text,url}){
 }
 function PlanSteps({steps}){
   return h("ol",{style:{...planText,paddingLeft:20}},...arr(steps).map((s,i)=>h("li",{key:i,style:{padding:"3px 0"}},s)));
+}
+
+// Opens the stored plan with this device's password, or asks for it
+function MealPlanTab({stored,goalCal}){
+  const [plan,setPlan]=useState(null);
+  const [state,setState]=useState("opening"); // opening | locked | wrong | open
+  const [entry,setEntry]=useState("");
+  const open=async(password,isEntry)=>{
+    setState("opening");
+    try{
+      const p=await decryptPlan(stored,password);
+      if(isEntry){try{localStorage.setItem(PLAN_KEY,password);}catch{}}
+      setPlan(p);setState("open");
+    }catch{setPlan(null);setState(isEntry?"wrong":"locked");}
+  };
+  useEffect(()=>{
+    let saved=null;try{saved=localStorage.getItem(PLAN_KEY);}catch{}
+    if(!stored||!saved){setPlan(null);setState("locked");return;}
+    open(saved,false);
+  },[stored&&stored.data]);
+  if(!stored||state==="open")return h(MealPlan,{plan:stored?plan:null,goalCal});
+  const submit=()=>{const v=entry.trim();if(v)open(v,true);};
+  return h("div",{style:card},
+    h("div",{style:stt},"Meal Plan"),
+    state==="opening"
+      ?h("div",{style:planText},"Opening your plan…")
+      :h("form",{onSubmit:e=>{e.preventDefault();submit();}},
+        h("div",{style:{...planText,marginBottom:10}},"Your plan is private. Enter the plan password once on this device."),
+        h("input",{type:"text","aria-label":"Plan password",placeholder:"Plan password",autoCapitalize:"none",autoCorrect:"off",autoComplete:"off",spellCheck:false,value:entry,onChange:e=>setEntry(e.target.value),style:{...inp,fontSize:16,marginBottom:8}}),
+        state==="wrong"&&h("div",{role:"alert",style:{fontSize:12,color:"#dc2626",marginBottom:8}},"That password did not work. Check it and try again."),
+        h("button",{type:"submit",disabled:!entry.trim(),style:{...btn(entry.trim()?"#0f172a":"#cbd5e1","white"),width:"100%",padding:12}},"Open plan")));
 }
 
 function MealPlan({plan,goalCal}){
@@ -669,7 +714,7 @@ function MealPlan({plan,goalCal}){
   // Saved on tap, not in an effect, so opening the tab never overwrites another device's ticks
   const toggle=key=>{const next={...checks};if(next[key])delete next[key];else next[key]=true;setChecks(next);saveG("mealPlanChecks",{id:plan.id,items:next});};
   const showRecipe=id=>{setOpenRecipe(id);setView("recipes");};
-  const itemKeys=shopping.flatMap(g=>arr(g.items).map(it=>g.group+"|"+it));
+  const itemKeys=shopping.flatMap((g,gi)=>arr(g.items).map((it,i)=>gi+"."+i));
   const ticked=itemKeys.filter(k=>checks[k]).length;
   const dayName=d=>new Date(d+"T12:00:00").toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"});
 
@@ -733,10 +778,10 @@ function MealPlan({plan,goalCal}){
       h("div",{style:card},
         h("div",{style:{fontSize:13,fontWeight:700}},`${ticked} of ${itemKeys.length} bought`),
         plan.shoppingNote&&h("div",{style:{...planText,marginTop:6}},plan.shoppingNote)),
-      ...shopping.map(g=>h("div",{key:g.group,style:card},
+      ...shopping.map((g,gi)=>h("div",{key:g.group,style:card},
         h("div",{style:stt},g.group),
-        ...arr(g.items).map(it=>{
-          const key=g.group+"|"+it,on=!!checks[key];
+        ...arr(g.items).map((it,i)=>{
+          const key=gi+"."+i,on=!!checks[key];
           return h("label",{key:it,style:{display:"flex",alignItems:"center",gap:10,padding:"9px 0",borderBottom:"1px solid #f8fafc",fontSize:13,cursor:"pointer",color:on?"#94a3b8":"#1e293b",textDecoration:on?"line-through":"none"}},
             h("input",{type:"checkbox",checked:on,onChange:()=>toggle(key),style:{width:18,height:18,flexShrink:0,accentColor:"#10b981"}}),it);
         })))
@@ -762,7 +807,7 @@ function App(){
   const [progWeights,setProgWeights]=useState(()=>loadG("progWeights",{}));
   const [foodLibrary,setFoodLibrary]=useState(()=>loadG("foodLibrary",null)||seedFoodLibrary());
 
-  const [mealPlan,setMealPlan]=useState(()=>validPlan(loadG("mealPlan",null)));
+  const [mealPlan,setMealPlan]=useState(storedPlan);
 
   const [fsearch,setFsearch]=useState("");
   const [qtys,setQtys]=useState({});
@@ -816,7 +861,7 @@ function App(){
       setFoodLibrary(loadG("foodLibrary",null)||seedFoodLibrary());
       setLogRange(loadG("logRange",14));
       setStrengthEx(loadG("strengthEx",""));
-      setMealPlan(validPlan(loadG("mealPlan",null)));
+      setMealPlan(storedPlan());
     };
     return ()=>{window.__athleteReload=null;};
   },[viewDate]);
@@ -1132,7 +1177,7 @@ function App(){
       )
     ),
 
-    tab==="meals"&&h(MealPlan,{plan:mealPlan,goalCal:T.cal}),
+    tab==="meals"&&h(MealPlanTab,{stored:mealPlan,goalCal:T.cal}),
 
     tab==="train"&&h("div",null,
       h("div",{style:card},
