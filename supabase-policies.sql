@@ -34,12 +34,13 @@ stable
 security definer
 set search_path = ''
 as $$
+  -- A missing header must count as a wrong password: NULL here would skip the check
   select coalesce(
     (select c.sync_secret is null
-         or c.sync_secret = ((current_setting('request.headers', true))::json ->> 'x-app-secret')
+         or c.sync_secret = coalesce((nullif(current_setting('request.headers', true), ''))::json ->> 'x-app-secret', '')
        from private.app_config c
       where c.id = 1),
-    true);
+    false);
 $$;
 
 grant usage on schema private to anon, authenticated;
