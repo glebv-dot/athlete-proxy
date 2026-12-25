@@ -91,25 +91,75 @@ const EL=[
 const TC={pull:"#2563eb",push:"#f59e0b",core:"#ef4444",legs:"#8b5cf6",post:"#10b981",hips:"#ec4899",rear:"#6366f1"};
 
 // ─────────────────────────────────────────────
-// PROGRAM v3 DATA
+// TRAINING BLOCK
+// Four weeks, three training days. A day is saved like any other: one flat `exs` list,
+// where `session` tells morning from evening. Weights start empty with the plan in
+// `target`, so a ticked exercise always holds a weight the user confirmed.
+// In a list of four, each value is one week. null = no number planned.
+// Names match the Upper/Lower templates, so strength history carries on.
 // ─────────────────────────────────────────────
-const PROGRAM_A=[
-  {name:"Barbell Squat",    tag:"legs",sets:5,reps:5,weight:80, unit:"kg",   note:"Add 2.5kg per session when 5×5 clean. Target: 100kg"},
-  {name:"Barbell Bench",    tag:"push",sets:4,reps:5,weight:60, unit:"kg",   note:"Add 2.5kg per session. Target: 100kg. Switch from DB now"},
-  {name:"Pull-ups",         tag:"pull",sets:5,reps:3,weight:0,  unit:"BW",   note:"5×3 at BW. Add 1 rep per set each session until 5×5, then add weight"},
-  {name:"Romanian Deadlift",tag:"post",sets:3,reps:8,weight:70, unit:"kg",   note:"3s slow eccentric every rep. Accessory to main DL"},
-  {name:"Face Pulls",       tag:"rear",sets:3,reps:20,weight:30,unit:"kg",   note:"🔑 Non-negotiable — protects shoulder for heavy bench"},
-  {name:"Dead Hangs",       tag:"core",sets:3,reps:1, weight:0, unit:"45-60s",note:"Extend to 60s holds. Spine decompression + pull-up grip"},
+const BLOCK_START="2026-12-28";
+const BLOCK_WEEKS=[1,2,3,4];
+const BLOCK=[
+  {id:"mon",label:"Monday",offset:0,sessions:[
+    {id:"am",label:"Morning",title:"Bench and pull-ups",exs:[
+      {name:"Barbell Bench",tag:"push",sets:4,reps:5,weight:[52.5,55,57.5,60],unit:"kg",cue:"Feet flat, slight arch. Use safeties or a spotter"},
+      {name:"Pull-ups",tag:"pull",sets:5,reps:[4,4,5,5],unit:"BW",cue:"Strict: start from straight arms, no swing"},
+      {name:"Face Pulls",tag:"rear",sets:3,reps:20,weight:30,unit:"kg",cue:"Pull towards your face, elbows high"},
+    ]},
+    {id:"pm",label:"Evening",title:"Legs and back",exs:[
+      {name:"Leg Press",tag:"legs",sets:3,reps:10,weight:null,unit:"kg",cue:"Moderate depth. Week 1: a weight that leaves about 4 reps in reserve"},
+      {name:"Seated Row Machine",tag:"pull",sets:3,reps:8,weight:65,unit:"kg",cue:"Sit tall, don't lean forward"},
+      {name:"Dead Bug",tag:"core",sets:3,reps:8,unit:"BW",cue:"Reps are per side"},
+    ]},
+  ]},
+  {id:"wed",label:"Wednesday",offset:2,sessions:[
+    {id:"am",label:"Morning",title:"Dumbbell bench",exs:[
+      {name:"DB Bench Press",tag:"push",sets:3,reps:[6,7,8,8],weight:30,unit:"kg",cue:"Weight is per hand"},
+      {name:"Lat Pulldown",tag:"pull",sets:3,reps:8,weight:65,unit:"kg",cue:"Chest up, pull to the collarbone"},
+      {name:"Lateral Raises",tag:"push",sets:3,reps:15,weight:6,unit:"kg",cue:"Slow on the way down"},
+    ]},
+    {id:"pm",label:"Evening",title:"Legs and core",exs:[
+      {name:"Barbell Squat",tag:"legs",sets:3,reps:6,weight:[50,52.5,55,57.5],unit:"kg",cue:"Only as deep as your back stays flat. Use the safeties"},
+      {name:"Leg Curl Machine",tag:"post",sets:3,reps:12,weight:30,unit:"kg",cue:"Slow and controlled"},
+      {name:"Side Plank",tag:"core",sets:3,reps:20,timed:true,unit:"BW",cue:"20 to 30 seconds per side"},
+    ]},
+  ]},
+  {id:"sat",label:"Saturday",offset:5,sessions:[
+    {id:"one",label:"Full session",title:"About an hour",exs:[
+      {name:"Pull-ups (max set)",tag:"pull",sets:1,reps:null,unit:"BW",weeks:[4],cue:"One all-out set. Enter the reps you got"},
+      {name:"Pull-ups",tag:"pull",sets:[4,4,4,2],reps:[5,5,6,5],unit:"BW",cue:"Strict: start from straight arms, no swing"},
+      {name:"Paused Barbell Bench",tag:"push",sets:3,reps:6,weight:[50,50,52.5,52.5],unit:"kg",cue:"Hold 1 second on the chest"},
+      {name:"Leg Press",tag:"legs",sets:3,reps:10,weight:null,unit:"kg",cue:"Moderate depth"},
+      {name:"Seated Row Machine",tag:"pull",sets:3,reps:10,weight:60,unit:"kg",cue:"Sit tall, don't lean forward"},
+      {name:"Hip Abductor",tag:"hips",sets:3,reps:12,weight:60,unit:"kg",cue:"Controlled, no bouncing"},
+      {name:"Face Pulls",tag:"rear",sets:3,reps:20,weight:30,unit:"kg",cue:"Pull towards your face, elbows high"},
+    ]},
+  ]},
 ];
-
-const PROGRAM_B=[
-  {name:"Barbell Deadlift", tag:"post",sets:3,reps:5,weight:90, unit:"kg",   note:"Add 5kg per session → switch to 2.5kg when stalls. Target: 120kg"},
-  {name:"Barbell Bench",    tag:"push",sets:4,reps:5,weight:60, unit:"kg",   note:"Same as Day A — bench 3× per week is fastest path to 100kg"},
-  {name:"Pull-ups",         tag:"pull",sets:5,reps:3,weight:0,  unit:"BW",   note:"Same GTG protocol as Day A. Consistent frequency is key"},
-  {name:"Barbell Row",      tag:"pull",sets:4,reps:6,weight:60, unit:"kg",   note:"Horizontal pull balance. Add 2.5kg when 4×6 clean"},
-  {name:"Overhead Press",   tag:"push",sets:3,reps:8,weight:40, unit:"kg",   note:"Shoulder strength. Add 2.5kg when 3×8 clean"},
-  {name:"Jefferson Curl",   tag:"post",sets:3,reps:8,weight:15, unit:"kg",   note:"🔑 Lower back health — non-negotiable every B session"},
-];
+const SESSION_LABEL={am:"Morning",pm:"Evening",one:"Full session"};
+const blockDay=b=>BLOCK.find(d=>b&&d.id===b.day)||BLOCK[0];
+const blockWeek=(v,week)=>Array.isArray(v)?v[week-1]:v;
+const daysSinceStart=date=>Math.round((new Date(date+"T12:00:00")-new Date(BLOCK_START+"T12:00:00"))/864e5);
+// The planned session on or last before a date, kept inside the block
+const nearestBlock=date=>{
+  const n=Math.min(27,Math.max(0,daysSinceStart(date)));
+  return {week:Math.floor(n/7)+1,day:BLOCK.filter(d=>d.offset<=n%7).pop().id};
+};
+// Only for the block's own training days, otherwise null
+const plannedBlock=date=>{
+  const n=daysSinceStart(date);
+  return n>=0&&n<28&&BLOCK.some(d=>d.offset===n%7)?nearestBlock(date):null;
+};
+const blockDate=(week,day)=>{const d=new Date(BLOCK_START+"T12:00:00");d.setDate(d.getDate()+(week-1)*7+day.offset);return d.toLocaleDateString("en-GB",{day:"numeric",month:"short"});};
+const blockExs=b=>blockDay(b).sessions.flatMap(s=>s.exs.filter(e=>!e.weeks||e.weeks.includes(b.week)).map(e=>{
+  const sets=blockWeek(e.sets,b.week),reps=blockWeek(e.reps,b.week),weight=blockWeek(e.weight,b.week);
+  return {name:e.name,tag:e.tag,sets,reps:reps===null?"":reps,weight:e.unit==="kg"?"":0,unit:e.unit,note:"",cue:e.cue,done:false,session:s.id,
+    target:{sets,reps,weight:weight===undefined?null:weight},...(e.timed?{timed:true}:{})};
+}));
+const targetText=e=>`${e.target.sets} × ${e.target.reps===null?"max":e.target.reps}${e.timed?" s":""}${e.target.weight!==null?` · ${e.target.weight} kg`:""}`;
+// What a planned exercise still needs before it can be ticked
+const missingFor=e=>!e.target?null:!(Number(e.reps)>0)?"reps":e.unit==="kg"&&!(Number(e.weight)>0)?"weight":null;
 
 const STRENGTH_GOALS=[
   {name:"Bench Press", current:60, target:100, color:"#f59e0b", unit:"kg"},
@@ -150,6 +200,9 @@ const loadDay=(date)=>ld("d4_"+fmtKey(date));
 const saveG=(k,v)=>sv("g4_"+k,v);
 const loadG=(k,def)=>{const v=ld("g4_"+k);return v!==null?v:def;};
 const emptyDay=()=>({weight:"",sleepScore:"",bedtime:"",coffees:0,omega3:0,ltheanine:0,creatine:0,magnesium:0,electrolytes:0,meals:[],exs:[],trainingType:"upper",notes:""});
+// A day with nothing saved yet: the block's training days open on the block
+const newDay=date=>{const block=plannedBlock(fmtKey(date));return block?{...emptyDay(),trainingType:"block",block}:emptyDay();};
+const openDay=date=>loadDay(date)||newDay(date);
 
 // ─────────────────────────────────────────────
 // TRAINING HISTORY
@@ -193,6 +246,7 @@ const isPristine=(exs,t)=>{
 // Exercises dropped from the program: removed from saved days unless they were actually logged
 const RETIRED_EXS=["Chest-Supported Row"];
 const exsForDay=(d,date)=>{
+  if(d&&d.trainingType==="block")return d.exs&&d.exs.length?d.exs:blockExs(d.block||nearestBlock(fmtKey(date)));
   const t=(d&&d.trainingType)||"upper";
   if(d&&Array.isArray(d.exs)&&d.exs.length)d={...d,exs:d.exs.filter(e=>e.done||!RETIRED_EXS.includes(e.name))};
   if(!d||!d.exs||!d.exs.length)return t==="custom"&&d&&d.exs?[]:freshExs(t,date);
@@ -555,23 +609,31 @@ function LibraryFoodRow({food,qty,onQtyChange,onAdd,onEdit,onDelete}){
 // ─────────────────────────────────────────────
 // EXERCISE ROW
 // ─────────────────────────────────────────────
-function ExRow({ex,idx,onUpdate,onRemove}){
+function ExRow({ex,idx,last,onUpdate,onPatch,onRemove}){
   const [showNote,setShowNote]=useState(false);
+  const [tried,setTried]=useState(false);
+  const missing=missingFor(ex);
+  const toggle=()=>{if(!ex.done&&missing){setTried(true);return;}setTried(false);onUpdate("done",!ex.done);};
+  const asPlanned=()=>{setTried(false);onPatch({sets:ex.target.sets,reps:ex.target.reps,weight:ex.target.weight,done:true});};
   const isBodyweight=ex.unit==="BW"||ex.unit.includes("−")||ex.unit==="light";
   return h("div",{style:{...card,opacity:ex.done?0.5:1,transition:"opacity 0.2s",marginBottom:8}},
     h("div",{style:{display:"flex",alignItems:"center",gap:8,marginBottom:10}},
       h("div",{style:{width:20,height:20,borderRadius:"50%",background:"#f1f5f9",display:"flex",alignItems:"center",justifyContent:"center",fontSize:10,fontWeight:700,color:"#64748b",flexShrink:0}},idx+1),
       h("div",{style:{flex:1,fontSize:13,fontWeight:700,lineHeight:1.2}},ex.name,ex.custom&&h("span",{style:{fontSize:9,color:"#94a3b8",marginLeft:4}},"custom")),
       h("span",{style:pill((TC[ex.tag]||"#64748b")+"22",TC[ex.tag]||"#64748b")},ex.tag),
-      h("div",{onClick:()=>onUpdate("done",!ex.done),style:{width:22,height:22,borderRadius:5,border:ex.done?"none":"1.5px solid #e2e8f0",background:ex.done?"#10b981":"white",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",flexShrink:0}},
+      h("div",{onClick:toggle,role:"checkbox","aria-checked":!!ex.done,"aria-label":ex.name+" done",style:{width:22,height:22,borderRadius:5,border:ex.done?"none":"1.5px solid #e2e8f0",background:ex.done?"#10b981":"white",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",flexShrink:0}},
         ex.done&&h("span",{style:{color:"white",fontSize:13}},"✓")
       )
     ),
+    ex.target&&h("div",{style:{fontSize:11,color:"#475569",lineHeight:1.5,marginBottom:8}},
+      h("div",null,h("b",null,"Plan: ",targetText(ex)),last!==undefined&&` · last time ${fmtKg(last)} kg`),
+      h("div",{style:{color:"#64748b"}},ex.cue)
+    ),
     h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8,alignItems:"end",marginBottom:8}},
-      ...[{l:"Sets",f:"sets"},{l:"Reps",f:"reps"}].map(c=>
+      ...[{l:"Sets",f:"sets"},{l:ex.timed?"Seconds":"Reps",f:"reps"}].map(c=>
         h("div",{key:c.f},
           h("div",{style:{fontSize:10,color:"#94a3b8",fontWeight:600,marginBottom:4}},c.l),
-          h(NumBox,{value:ex[c.f],min:1,max:30,onChange:v=>onUpdate(c.f,v)})
+          h(NumBox,{value:ex[c.f],min:1,max:ex.timed?300:30,onChange:v=>onUpdate(c.f,v)})
         )
       ),
       h("div",null,
@@ -584,6 +646,8 @@ function ExRow({ex,idx,onUpdate,onRemove}){
           )
       )
     ),
+    missing&&(tried||ex.done)&&h("div",{role:"alert",style:{fontSize:11,fontWeight:600,color:"#b45309",marginBottom:8}},missing==="reps"?"Enter the reps you did, then tick.":"Enter the weight you lifted, then tick."),
+    !ex.done&&ex.target&&ex.target.weight!==null&&h("button",{onClick:asPlanned,style:{...btn("#ecfdf5","#047857"),width:"100%",marginBottom:8}},"✓ Done as planned: ",targetText(ex)),
     h("div",null,
       h("div",{onClick:()=>setShowNote(p=>!p),style:{fontSize:10,color:ex.note?"#3b82f6":"#94a3b8",cursor:"pointer",marginBottom:showNote?6:0,display:"flex",alignItems:"center",gap:4}},
         h("span",null,showNote?"▾":"▸"),
@@ -592,6 +656,32 @@ function ExRow({ex,idx,onUpdate,onRemove}){
       showNote&&h("textarea",{rows:2,placeholder:"e.g. 20kg feels too light now, try 22kg next session...",value:ex.note||"",onChange:e=>onUpdate("note",e.target.value),style:{...inp,fontSize:12,lineHeight:1.5,padding:"8px 10px"}})
     ),
     ex.custom&&h("button",{onClick:onRemove,style:{...btn("#fef2f2","#ef4444"),padding:"4px 10px",fontSize:11,marginTop:6}},"Remove")
+  );
+}
+
+// ─────────────────────────────────────────────
+// WARM-UP
+// The list is the user's own (synced global "warmupExs"); ticks are kept in the day per session.
+// ─────────────────────────────────────────────
+const loadWarmup=()=>{const l=loadG("warmupExs",null);return Array.isArray(l)?l:["Warm-up exercises"];};
+function WarmupCard({list,done,onToggle,onEdit}){
+  const [editing,setEditing]=useState(false);
+  const [name,setName]=useState("");
+  const add=()=>{const n=name.trim();if(n&&!list.includes(n))onEdit([...list,n]);setName("");};
+  return h("div",{style:card},
+    h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}},
+      h("div",{style:{...stt,marginBottom:0}},"Warm-up"),
+      h("button",{onClick:()=>setEditing(!editing),style:{...btn("#f1f5f9","#475569"),padding:"6px 12px"}},editing?"Done":"Edit list")
+    ),
+    ...list.map(n=>h("div",{key:n,style:{display:"flex",alignItems:"center",gap:10}},
+      h("label",{style:{display:"flex",alignItems:"center",gap:10,flex:1,padding:"8px 0",fontSize:13,fontWeight:600,cursor:"pointer"}},
+        h("input",{type:"checkbox",checked:done.includes(n),onChange:()=>onToggle(n),style:{width:20,height:20,accentColor:"#10b981"}}),n),
+      editing&&h("button",{onClick:()=>onEdit(list.filter(x=>x!==n)),"aria-label":"Remove "+n,style:{...btn("#fef2f2","#ef4444"),padding:"6px 10px"}},"✕")
+    )),
+    editing&&h("div",{style:{display:"flex",gap:8,marginTop:6}},
+      h("input",{value:name,onChange:e=>setName(e.target.value),onKeyDown:e=>e.key==="Enter"&&add(),placeholder:"Exercise name","aria-label":"Warm-up exercise name",style:{...inp,flex:1,width:"auto",minWidth:0}}),
+      h("button",{onClick:add,style:btn("#0f172a","white")},"Add")
+    )
   );
 }
 
@@ -605,7 +695,8 @@ function FinishModal({day,exs,date,rebootStreak,onClose,onSave}){
   const [copied,setCopied]=useState(false);
 
   const mealLines=day.meals.map(m=>`  - ${m.name}: ${m.cal}kcal, ${m.protein}g P, ${m.sugar}g S`).join("\n")||"  None logged";
-  const exLines=exs.map(e=>`  - ${e.name}: ${e.sets}x${e.reps}${!e.unit.includes("BW")&&!e.unit.includes("−")?" @ "+e.weight+e.unit:""} ${e.done?"✓":""}${e.note?" ["+e.note+"]":""}`).join("\n")||"  Rest day";
+  const warmLines=Object.entries(day.warmup||{}).filter(([,l])=>l.length).map(([k,l])=>`  - ${SESSION_LABEL[k]||"Session"} warm-up: ${l.join(", ")} ✓\n`).join("");
+  const exLines=warmLines+exs.map(e=>`  - ${SESSION_LABEL[e.session]?SESSION_LABEL[e.session]+": ":""}${e.name}: ${e.target&&!e.done?`planned ${targetText(e)}`:`${e.sets}x${e.reps}${e.timed?"s":""}`}${!(e.target&&!e.done)&&!e.unit.includes("BW")&&!e.unit.includes("−")?" @ "+e.weight+e.unit:""} ${e.done?"✓":""}${e.note?" ["+e.note+"]":""}`).join("\n")||(warmLines?"":"  Rest day");
 
   const summary=`DAY FINISHED — ${date}
 Weight: ${day.weight||"—"}kg | Sleep: ${day.sleepScore||"—"} | Bedtime: ${day.bedtime||"—"}
@@ -858,14 +949,15 @@ function App(){
   const [viewDate,setViewDate]=useState(todayStr());
   const isToday=viewDate===todayStr();
 
-  const [day,setDay]=useState(()=>loadDay(todayStr())||emptyDay());
-  const [exs,setExs]=useState(()=>exsForDay(loadDay(todayStr()),todayStr()));
+  const [day,setDay]=useState(()=>openDay(todayStr()));
+  const [exs,setExs]=useState(()=>exsForDay(openDay(todayStr()),todayStr()));
 
   const [rebootStreak,setRebootStreak]=useState(()=>loadG("rebootStreak",0));
   const [rebootStart,setRebootStart]=useState(()=>loadG("rebootStart",""));
 
-  const [progDay,setProgDay]=useState(()=>loadG("progDay","A"));
-  const [progWeights,setProgWeights]=useState(()=>loadG("progWeights",{}));
+  const [progWeek,setProgWeek]=useState(()=>nearestBlock(todayStr()).week);
+  const [sessionPick,setSessionPick]=useState(null);
+  const [warmupExs,setWarmupExs]=useState(loadWarmup);
   const [foodLibrary,setFoodLibrary]=useState(()=>loadG("foodLibrary",null)||seedFoodLibrary());
 
   const [mealPlan,setMealPlan]=useState(storedPlan);
@@ -889,9 +981,9 @@ function App(){
   const libraryRef=useRef();
 
   useEffect(()=>{
-    const d=loadDay(viewDate)||emptyDay();
+    const d=openDay(viewDate);
     setDay(d);
-    setExs(exsForDay(loadDay(viewDate),viewDate));
+    setExs(exsForDay(d,viewDate));
   },[viewDate]);
 
   useEffect(()=>{
@@ -904,21 +996,18 @@ function App(){
   useEffect(()=>{saveDay(viewDate,{...day,exs});},[day,exs]);
   useEffect(()=>{saveG("rebootStreak",rebootStreak);},[rebootStreak]);
   useEffect(()=>{saveG("rebootStart",rebootStart);},[rebootStart]);
-  useEffect(()=>{saveG("progDay",progDay);},[progDay]);
-  useEffect(()=>{saveG("progWeights",progWeights);},[progWeights]);
   useEffect(()=>{saveG("foodLibrary",foodLibrary);},[foodLibrary]);
   useEffect(()=>{saveG("logRange",logRange);},[logRange]);
   useEffect(()=>{saveG("strengthEx",strengthEx);},[strengthEx]);
 
   useEffect(()=>{
     window.__athleteReload=()=>{
-      const d=loadDay(viewDate)||emptyDay();
+      const d=openDay(viewDate);
       setDay(d);
-      setExs(exsForDay(loadDay(viewDate),viewDate));
+      setExs(exsForDay(d,viewDate));
       setRebootStreak(loadG("rebootStreak",0));
       setRebootStart(loadG("rebootStart",""));
-      setProgDay(loadG("progDay","A"));
-      setProgWeights(loadG("progWeights",{}));
+      setWarmupExs(loadWarmup());
       setFoodLibrary(loadG("foodLibrary",null)||seedFoodLibrary());
       setLogRange(loadG("logRange",14));
       setStrengthEx(loadG("strengthEx",""));
@@ -929,11 +1018,23 @@ function App(){
 
   const upd=(k,v)=>setDay(p=>({...p,[k]:v}));
   const updEx=(i,k,v)=>setExs(p=>p.map((e,j)=>j===i?{...e,[k]:v}:e));
+  const patchEx=(i,v)=>setExs(p=>p.map((e,j)=>j===i?{...e,...v}:e));
   const removeEx=(i)=>setExs(p=>p.filter((_,j)=>j!==i));
 
+  // Changing the session type, week or day only replaces what isn't logged yet:
+  // ticked exercises, and ones added by hand, stay in the day.
+  const refill=(fresh,isKept)=>setExs(p=>{
+    const kept=p.filter(isKept);
+    return [...fresh.filter(e=>!kept.some(k=>k.name===e.name&&k.session===e.session)),...kept];
+  });
   const switchT=(t)=>{
-    if(t==="custom"){setExs([]);upd("trainingType","custom");}
-    else{setExs(freshExs(t,viewDate));upd("trainingType",t);}
+    if(t==="block"){startBlock(day.block||nearestBlock(viewDate));return;}
+    refill(freshExs(t,viewDate),e=>e.done);
+    upd("trainingType",t);
+  };
+  const startBlock=(b)=>{
+    refill(blockExs(b),e=>e.done||e.custom);
+    setDay(p=>({...p,trainingType:"block",block:b}));
   };
 
   const foodKey=(f)=>f.id||f.name;
@@ -989,7 +1090,7 @@ function App(){
 
   const addCEx=()=>{
     if(!cex.name)return;
-    setExs(p=>[...p,{...cex,sets:+cex.sets,reps:+cex.reps,weight:+cex.weight,done:false,custom:true}]);
+    setExs(p=>[...p,{...cex,sets:+cex.sets,reps:+cex.reps,weight:+cex.weight,done:false,custom:true,...(session?{session:session.id}:{})}]);
     setCex({name:"",tag:"push",sets:3,reps:10,weight:0,unit:"kg",note:""});setShowCEx(false);
   };
 
@@ -1026,10 +1127,21 @@ function App(){
     {id:"log",   icon:"≡", label:"Log"},
   ];
 
-  const curProg=progDay==="A"?PROGRAM_A:PROGRAM_B;
   const strengthHistory=useMemo(()=>tab==="train"?trainingHistory(viewDate,exs):{},[tab,exs,viewDate,syncState.lastSynced]);
-  const updProgWeight=(name,val)=>setProgWeights(p=>({...p,[name]:val}));
-  const getProgWeight=(ex)=>progWeights[ex.name]!==undefined?progWeights[ex.name]:ex.weight;
+  const isBlock=day.trainingType==="block";
+  const block=isBlock?(day.block||nearestBlock(viewDate)):null;
+  const sessions=isBlock?blockDay(block).sessions:[];
+  // Until one is picked: the evening session from 15:00 today, otherwise the first
+  const session=isBlock?(sessions.find(s=>s.id===sessionPick)||sessions[isToday&&new Date().getHours()>=15?sessions.length-1:0]):null;
+  const lastW=useMemo(()=>tab==="train"&&isBlock?lastWeights(viewDate):{},[tab,isBlock,viewDate,syncState.lastSynced]);
+  const row=(ex,i,n)=>h(ExRow,{key:(ex.session||"")+ex.name+i,ex,idx:n,last:lastW[ex.name],onUpdate:(k,v)=>updEx(i,k,v),onPatch:v=>patchEx(i,v),onRemove:()=>removeEx(i)});
+  const rowsWhere=f=>exs.map((ex,i)=>({ex,i})).filter(x=>f(x.ex)).map((x,n)=>row(x.ex,x.i,n));
+  const inSession=ex=>ex.session===session.id;
+  const elsewhere=ex=>!sessions.some(s=>s.id===ex.session);
+  const warmKey=session?session.id:"one";
+  const warmDone=((day.warmup||{})[warmKey])||[];
+  const toggleWarmup=name=>setDay(p=>{const w=p.warmup||{},l=w[warmKey]||[];return{...p,warmup:{...w,[warmKey]:l.includes(name)?l.filter(x=>x!==name):[...l,name]}};});
+  const editWarmup=list=>{setWarmupExs(list);saveG("warmupExs",list);};
 
   return h("div",{style:{fontFamily:"'DM Sans',system-ui,sans-serif",background:"#f8fafc",minHeight:"100vh",maxWidth:480,margin:"0 auto",paddingBottom:80}},
 
@@ -1247,7 +1359,11 @@ function App(){
       h("div",{style:card},
         h("div",{style:stt},"Session Type"),
         h("div",{style:{display:"flex",gap:6,flexWrap:"wrap",marginBottom:6}},
-          ...["upper","lower","custom"].map(t=>h("button",{key:t,onClick:()=>switchT(t),style:{...btn(day.trainingType===t?"#0f172a":"#f1f5f9",day.trainingType===t?"white":"#475569"),flex:1,padding:"10px 8px",minWidth:80}},t==="upper"?"Upper Body":t==="lower"?"Lower Body":"Custom"))
+          ...["block","upper","lower","custom"].map(t=>h("button",{key:t,onClick:()=>switchT(t),style:{...btn(day.trainingType===t?"#0f172a":"#f1f5f9",day.trainingType===t?"white":"#475569"),flex:1,padding:"10px 8px",minWidth:70}},t==="block"?"Block":t==="upper"?"Upper":t==="lower"?"Lower":"Custom"))
+        ),
+        isBlock&&h("div",{style:{display:"grid",gap:6,paddingTop:4}},
+          h("div",{role:"group","aria-label":"Week",style:{display:"flex",gap:6}},...BLOCK_WEEKS.map(w=>h("button",{key:w,"aria-pressed":block.week===w,onClick:()=>startBlock({...block,week:w}),style:{...btn(block.week===w?"#2563eb":"#f1f5f9",block.week===w?"white":"#475569"),flex:1,padding:"9px 4px"}},"Week ",w))),
+          h("div",{role:"group","aria-label":"Day",style:{display:"flex",gap:6}},...BLOCK.map(d=>h("button",{key:d.id,"aria-pressed":block.day===d.id,onClick:()=>startBlock({...block,day:d.id}),style:{...btn(block.day===d.id?"#2563eb":"#f1f5f9",block.day===d.id?"white":"#475569"),flex:1,padding:"9px 4px"}},d.label)))
         ),
         h("div",{style:{display:"flex",alignItems:"center",gap:8,paddingTop:8}},
           h("div",{style:{flex:1,height:5,borderRadius:3,background:"#f1f5f9",overflow:"hidden"}},h("div",{style:{height:"100%",width:(done/Math.max(1,exs.length)*100)+"%",background:"#10b981",borderRadius:3}})),
@@ -1258,7 +1374,15 @@ function App(){
         h("div",{style:{fontSize:11,color:"#2563eb",fontWeight:600,marginBottom:2}},"📚 Program basis"),
         h("div",{style:{fontSize:10,color:"#3b82f6",lineHeight:1.5}},"Sets/reps optimised per Schoenfeld (2017) meta-analysis: 3–5 sets × 6–15 reps for hypertrophy. Face pulls at 20 reps for rotator cuff health.")
       ),
-      ...exs.map((ex,i)=>h(ExRow,{key:i,ex,idx:i,onUpdate:(k,v)=>updEx(i,k,v),onRemove:()=>removeEx(i)})),
+      isBlock&&sessions.length>1&&h("div",{role:"group","aria-label":"Session",style:{display:"flex",gap:8,marginBottom:10}},...sessions.map(s=>{
+        const list=exs.filter(e=>e.session===s.id),on=s.id===session.id;
+        return h("button",{key:s.id,"aria-pressed":on,onClick:()=>setSessionPick(s.id),style:{...btn(on?"#0f172a":"#fff",on?"white":"#475569"),flex:1,padding:"11px 8px",fontSize:14,boxShadow:"0 1px 3px rgba(0,0,0,0.05)"}},
+          s.label,h("div",{style:{fontSize:11,fontWeight:500,marginTop:2}},s.title," · ",list.filter(e=>e.done).length,"/",list.length));
+      })),
+      isBlock&&h(WarmupCard,{list:warmupExs,done:warmDone,onToggle:toggleWarmup,onEdit:editWarmup}),
+      ...(isBlock?rowsWhere(inSession):exs.map((ex,i)=>row(ex,i,i))),
+      isBlock&&exs.some(elsewhere)&&h("div",{style:{...stt,margin:"14px 2px 8px"}},"Also in this day"),
+      ...(isBlock?rowsWhere(elsewhere):[]),
       h("div",{style:{...card,border:"1.5px dashed #e2e8f0",background:"#fafafa"}},
         h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:showCEx?12:0}},
           h("div",{style:{fontSize:12,fontWeight:600,color:"#64748b"}},"Add exercise"),
@@ -1329,55 +1453,30 @@ function App(){
         h("div",{style:{fontSize:10,color:"#3b82f6",marginTop:8,lineHeight:1.5}},"Never to failure. When 3 feels easy for 3 days → move to 4 reps.")
       ),
       h("div",{style:card},
-        h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}},
-          h("div",{style:stt},"Today's Session"),
-          h("div",{style:{display:"flex",gap:6}},
-            ...["A","B"].map(d=>h("button",{key:d,onClick:()=>setProgDay(d),style:{...btn(progDay===d?"#0f172a":"#f1f5f9",progDay===d?"white":"#475569"),padding:"6px 16px",fontWeight:700}},d))
-          )
-        ),
-        h("div",{style:{fontSize:11,color:"#64748b",marginBottom:10}},
-          progDay==="A"?"Day A — Squat & Pull focus":"Day B — Deadlift & Push focus"
-        ),
-        h("div",{style:{fontSize:10,color:"#94a3b8",lineHeight:1.5,marginBottom:10}},
-          "Alternate A/B/A one week, B/A/B the next. Add weight every session when all sets clean."
-        ),
-        ...curProg.map((ex,i)=>{
-          const isBW=ex.unit==="BW"||ex.unit.includes("s");
-          const w=getProgWeight(ex);
-          return h("div",{key:i,style:{padding:"10px 0",borderBottom:"1px solid #f8fafc"}},
-            h("div",{style:{display:"flex",alignItems:"flex-start",gap:8}},
-              h("div",{style:{width:20,height:20,borderRadius:"50%",background:"#f1f5f9",display:"flex",alignItems:"center",justifyContent:"center",fontSize:10,fontWeight:700,color:"#64748b",flexShrink:0,marginTop:1}},i+1),
-              h("div",{style:{flex:1}},
-                h("div",{style:{display:"flex",alignItems:"center",gap:6,marginBottom:4}},
-                  h("span",{style:{fontSize:13,fontWeight:700}},ex.name),
-                  h("span",{style:pill((TC[ex.tag]||"#64748b")+"22",TC[ex.tag]||"#64748b")},ex.tag)
-                ),
-                h("div",{style:{display:"flex",alignItems:"center",gap:8}},
-                  h("span",{style:{fontSize:12,color:"#475569",fontWeight:600}},ex.sets,"×",ex.reps),
-                  h("span",{style:{fontSize:11,color:"#94a3b8"}},"@"),
-                  isBW
-                    ?h("span",{style:{fontSize:12,color:"#475569",fontWeight:600}},ex.unit)
-                    :h("div",{style:{display:"flex",alignItems:"center",gap:4}},
-                      h("input",{type:"number",min:0,max:500,step:2.5,value:w,
-                        onChange:e=>updProgWeight(ex.name,+e.target.value),
-                        style:{width:60,padding:"4px 6px",borderRadius:7,border:"1.5px solid #e2e8f0",fontSize:13,fontWeight:700,textAlign:"center",outline:"none",background:"#f8fafc"}
-                      }),
-                      h("span",{style:{fontSize:11,color:"#94a3b8"}},"kg")
-                    )
-                ),
-                h("div",{style:{fontSize:10,color:"#94a3b8",marginTop:4,lineHeight:1.4}},ex.note)
-              )
-            )
+        h("div",{style:stt},"Four-week Block"),
+        h("div",{role:"group","aria-label":"Week",style:{display:"flex",gap:6,marginBottom:6}},...BLOCK_WEEKS.map(w=>h("button",{key:w,"aria-pressed":progWeek===w,onClick:()=>setProgWeek(w),style:{...btn(progWeek===w?"#0f172a":"#f1f5f9",progWeek===w?"white":"#475569"),flex:1,padding:"9px 4px"}},"Week ",w))),
+        ...BLOCK.map(d=>{
+          const list=blockExs({week:progWeek,day:d.id});
+          return h("div",{key:d.id,style:{padding:"12px 0",borderTop:"1px solid #f1f5f9"}},
+            h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center"}},
+              h("div",{style:{fontSize:14,fontWeight:800}},d.label,h("span",{style:{fontSize:11,fontWeight:500,color:"#64748b",marginLeft:6}},blockDate(progWeek,d))),
+              h("button",{onClick:()=>{startBlock({week:progWeek,day:d.id});setTab("train");window.scrollTo(0,0);},"aria-label":`Log ${d.label}, week ${progWeek}`,style:{...btn("#2563eb","white"),padding:"8px 14px"}},isToday?"Log today":"Log on "+new Date(viewDate+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short"}))
+            ),
+            ...d.sessions.map(s=>h("div",{key:s.id,style:{marginTop:8}},
+              h("div",{style:{fontSize:11,fontWeight:700,color:"#64748b",marginBottom:2}},s.label),
+              ...list.filter(e=>e.session===s.id).map(e=>h("div",{key:e.name,style:{display:"flex",justifyContent:"space-between",gap:10,fontSize:12,padding:"3px 0"}},
+                h("span",null,e.name),h("b",{style:{whiteSpace:"nowrap"}},targetText(e))))
+            ))
           );
         })
       ),
       h("div",{style:card},
         h("div",{style:stt},"Progression Rules"),
         ...[
-          ["✅ All sets clean","Add weight next session (+2.5kg bench/squat, +5kg deadlift)"],
-          ["⚠️ Failed once","Repeat same weight next session"],
-          ["🔴 Failed twice","Deload 10% and rebuild"],
-          ["📅 Schedule","A/B/A one week → B/A/B next week"],
+          ["✅ All sets clean","Move to the next week's weight"],
+          ["⚠️ Missed once","Repeat the same weight next time"],
+          ["🔴 Missed twice","Drop the weight by 10% and rebuild"],
+          ["📅 Two sessions","Leave at least 6 hours between morning and evening"],
         ].map(([title,desc])=>
           h("div",{key:title,style:{display:"flex",gap:10,padding:"8px 0",borderBottom:"1px solid #f8fafc"}},
             h("div",{style:{fontSize:12,fontWeight:700,minWidth:140}},title),
