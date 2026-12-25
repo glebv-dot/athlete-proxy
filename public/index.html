@@ -269,15 +269,43 @@ async function estimateMacros(name){
   }catch(e){console.error("estimateMacros error:",e);return null;}
 }
 
+// EU packs print energy twice ("1046 kJ / 250 kcal"). The app only works in kcal,
+// so never trust the model alone: cross-check its reading against the kJ figure and
+// the macros, and convert whenever a kJ number was reported as kcal.
+const KJ_PER_KCAL=4.184;
+const toNum=(v)=>{const n=typeof v==="string"?parseFloat(v.replace(",",".")):v;return Number.isFinite(n)&&n>=0?n:null;};
+function readKcal(item){
+  const kcal=toNum(item.kcal??item.cal),kj=toNum(item.kj),carbs=toNum(item.carbs);
+  // Expected kcal from macros (EU label factors). Unknown when carbs were not read.
+  const expected=carbs===null?0:4*(toNum(item.protein)||0)+4*carbs+9*(toNum(item.fat)||0)+2*(toNum(item.fibre)||0)+7*(toNum(item.alcohol)||0);
+  if(!kcal)return kj?kj/KJ_PER_KCAL:kcal??expected;
+  if(kj){
+    const ratio=kj/kcal;
+    if(ratio>3.8&&ratio<4.6)return kcal;            // consistent pair
+    if(ratio>1/4.6&&ratio<1/3.8)return kj;          // the two were swapped
+    if(ratio>0.95&&ratio<1.05)return expected>=5&&kcal/expected<2?kcal:kcal/KJ_PER_KCAL; // same number twice
+  }
+  // About 4.2x more energy than the macros can supply means it is kJ.
+  return expected>=5&&kcal/expected>3&&kcal/expected<5.8?kcal/KJ_PER_KCAL:kcal;
+}
+
+const PHOTO_PROMPT=`Identify all food items in this photo and give the energy and macros per item.
+If a nutrition label is visible, read the values from it instead of estimating. Labels usually print energy twice, in kJ and in kcal (for example "1046 kJ / 250 kcal"): keep looking until you find the number marked kcal. The kcal number is always the smaller one, about a quarter of the kJ number.
+- "kcal": energy in kcal, never kJ. If the label shows only kJ, use null and do not convert.
+- "kj": the kJ number printed on the label, or null if there is none.
+- "protein", "carbs", "sugar", "fat", "fibre", "alcohol": grams.
+All values of an item must be for the same amount of food.
+Reply ONLY with a JSON array, no markdown, no explanation. Format: [{"name":"Food Name","kcal":250,"kj":1046,"protein":25,"carbs":26,"sugar":5,"fat":5,"fibre":1,"alcohol":0}]. If no food detected, return [].`;
+
 async function analyzePhoto(b64,mime){
-  const res=await callProxy({model:"claude-haiku-4-5-20251001",max_tokens:1000,messages:[{role:"user",content:[{type:"image",source:{type:"base64",media_type:mime,data:b64}},{type:"text",text:`Identify all food items in this photo and estimate macros per item. Reply ONLY with a JSON array, no markdown, no explanation. Format: [{"name":"Food Name","cal":300,"protein":25,"sugar":5,"fat":10}]. If no food detected, return [].`}]}]});
+  const res=await callProxy({model:"claude-haiku-4-5-20251001",max_tokens:1500,messages:[{role:"user",content:[{type:"image",source:{type:"base64",media_type:mime,data:b64}},{type:"text",text:PHOTO_PROMPT}]}]});
   const data=await res.json();
   if(!res.ok)throw new Error(data?.error?.message||"The photo analysis service rejected this image.");
   const text=data.content?.[0]?.text;
   if(!text)throw new Error("The photo analysis service returned no result.");
   const items=JSON.parse(text.replace(/```json|```/g,"").trim());
   if(!Array.isArray(items))throw new Error("The photo analysis result was invalid.");
-  return items;
+  return items.map(i=>({name:i.name,cal:Math.round(readKcal(i)),protein:toNum(i.protein)||0,sugar:toNum(i.sugar)||0,fat:toNum(i.fat)||0}));
 }
 
 // Gallery photos can be HEIC/HEIF and are often too large for the API request.
