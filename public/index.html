@@ -626,14 +626,15 @@ ${exLines}${day.notes?"\nNotes:\n  "+day.notes:""}`;
 // Plan content is never written in this file: it comes from the synced global
 // "mealPlan" and the app only reads it. Replace that value for a new plan. Shape:
 //   {id, title, summary, avg:{cal,protein},
-//    days:[{date:"YYYY-MM-DD", tag, cal, protein, meals:[{slot, name, recipe}]}],
+//    days:[{date:"YYYY-MM-DD", tag, cal, protein, meals:[{slot, name, recipe}],
+//           extra:{name, cal, protein}}],   extra = optional snack the user can add
 //    snacks:[{title,text}],
 //    cooking:[{title, steps:[""], notes:[{title,text}]}],
 //    recipeNote, recipes:[{id, name, cal, protein, ingredients:[""], steps:[""]}],
 //    shoppingNote, shopping:[{group, items:[""]}],
 //    notes:[{title, items:[{title, text, url}]}]}
 // meals[].recipe is a recipes[].id. Every part except id and days is optional.
-// Ticked shopping items are kept in "mealPlanChecks" and reset with a new id.
+// Ticked shopping items and added extras are kept in "mealPlanChecks" and reset with a new id.
 // ─────────────────────────────────────────────
 const arr=v=>Array.isArray(v)?v:[];
 const validPlan=p=>p&&typeof p==="object"&&p.id&&Array.isArray(p.days)?p:null;
@@ -684,6 +685,8 @@ function MealPlan({plan,goalCal}){
     view==="week"&&h("div",null,
       ...plan.days.map(d=>{
         const isToday=d.date===todayStr();
+        const extraKey="extra|"+d.date,extraOn=!!(d.extra&&checks[extraKey]);
+        const total=extraOn?{cal:(d.cal||0)+(d.extra.cal||0),protein:(d.protein||0)+(d.extra.protein||0)}:d;
         return h("div",{key:d.date,style:{...card,border:isToday?"2px solid #38bdf8":"2px solid transparent"}},
           h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:6}},
             h("div",{style:{fontSize:14,fontWeight:800}},isToday?"Today, ":"",dayName(d.date)),
@@ -696,7 +699,10 @@ function MealPlan({plan,goalCal}){
                 ?h("button",{onClick:()=>showRecipe(m.recipe),style:{flex:1,textAlign:"left",background:"none",border:"none",padding:"10px 0",fontSize:13,fontWeight:600,color:"#2563eb",cursor:"pointer"}},m.name)
                 :h("div",{style:{flex:1,padding:"10px 0",fontSize:13,fontWeight:600}},m.name));
           }),
-          h("div",{style:{fontSize:11,color:"#64748b",borderTop:"1px solid #f1f5f9",paddingTop:7}},planMacros(d)));
+          d.extra&&h("label",{style:{display:"flex",alignItems:"center",gap:10,padding:"9px 0",borderTop:"1px solid #f1f5f9",fontSize:13,cursor:"pointer"}},
+            h("input",{type:"checkbox",checked:extraOn,onChange:()=>toggle(extraKey),style:{width:18,height:18,flexShrink:0,accentColor:"#10b981"}}),
+            h("span",null,d.extra.name,h("span",{style:{display:"block",fontSize:11,color:"#64748b"}},"+",planMacros(d.extra)))),
+          h("div",{style:{fontSize:11,color:"#64748b",borderTop:"1px solid #f1f5f9",paddingTop:7}},planMacros(total)));
       }),
       arr(plan.snacks).length>0&&h("div",{style:card},h("div",{style:stt},"Snacks"),...plan.snacks.map((n,i)=>h(PlanNote,{key:i,...n}))),
       ...arr(plan.notes).map((g,i)=>h("div",{key:"n"+i,style:card},h("div",{style:stt},g.title),...arr(g.items).map((n,j)=>h(PlanNote,{key:j,...n}))))
