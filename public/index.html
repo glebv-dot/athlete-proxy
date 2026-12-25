@@ -622,6 +622,123 @@ ${exLines}${day.notes?"\nNotes:\n  "+day.notes:""}`;
   );
 }
 // ─────────────────────────────────────────────
+// MEAL PLAN (Meals tab)
+// Plan content is never written in this file: it comes from the synced global
+// "mealPlan" and the app only reads it. Replace that value for a new plan. Shape:
+//   {id, title, summary, avg:{cal,protein},
+//    days:[{date:"YYYY-MM-DD", tag, cal, protein, meals:[{slot, name, recipe}]}],
+//    snacks:[{title,text}],
+//    cooking:[{title, steps:[""], notes:[{title,text}]}],
+//    recipeNote, recipes:[{id, name, cal, protein, ingredients:[""], steps:[""]}],
+//    shoppingNote, shopping:[{group, items:[""]}],
+//    notes:[{title, items:[{title, text, url}]}]}
+// meals[].recipe is a recipes[].id. Every part except id and days is optional.
+// Ticked shopping items are kept in "mealPlanChecks" and reset with a new id.
+// ─────────────────────────────────────────────
+const arr=v=>Array.isArray(v)?v:[];
+const validPlan=p=>p&&typeof p==="object"&&p.id&&Array.isArray(p.days)?p:null;
+const loadPlanChecks=plan=>{const c=loadG("mealPlanChecks",null);return plan&&c&&c.id===plan.id&&c.items?c.items:{};};
+const planText={fontSize:13,color:"#334155",lineHeight:1.55};
+const planMacros=x=>[x.cal&&`${x.cal.toLocaleString("en-GB")} kcal`,x.protein&&`${x.protein} g protein`].filter(Boolean).join(" · ");
+
+function PlanNote({title,text,url}){
+  const safeUrl=/^https:\/\//.test(url||"")?url:null;
+  return h("div",{style:{...planText,padding:"5px 0"}},
+    title&&(safeUrl
+      ?h("a",{href:safeUrl,target:"_blank",rel:"noopener noreferrer",style:{color:"#2563eb",fontWeight:600}},title)
+      :h("b",null,title)),
+    title&&text?": ":"",text);
+}
+function PlanSteps({steps}){
+  return h("ol",{style:{...planText,paddingLeft:20}},...arr(steps).map((s,i)=>h("li",{key:i,style:{padding:"3px 0"}},s)));
+}
+
+function MealPlan({plan,goalCal}){
+  const [view,setView]=useState("week");
+  const [openRecipe,setOpenRecipe]=useState(null);
+  const [checks,setChecks]=useState(()=>loadPlanChecks(plan));
+  const openRef=useRef();
+  useEffect(()=>{setChecks(loadPlanChecks(plan));},[plan]);
+  useEffect(()=>{if(view==="recipes"&&openRef.current)openRef.current.scrollIntoView({block:"start"});},[view]);
+  if(!plan)return h("div",{style:card},
+    h("div",{style:stt},"Meal Plan"),
+    h("div",{style:planText},"No meal plan on this device yet. It appears here after the next sync."));
+
+  const recipes=arr(plan.recipes),shopping=arr(plan.shopping);
+  // Saved on tap, not in an effect, so opening the tab never overwrites another device's ticks
+  const toggle=key=>{const next={...checks};if(next[key])delete next[key];else next[key]=true;setChecks(next);saveG("mealPlanChecks",{id:plan.id,items:next});};
+  const showRecipe=id=>{setOpenRecipe(id);setView("recipes");};
+  const itemKeys=shopping.flatMap(g=>arr(g.items).map(it=>g.group+"|"+it));
+  const ticked=itemKeys.filter(k=>checks[k]).length;
+  const dayName=d=>new Date(d+"T12:00:00").toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"});
+
+  return h("div",null,
+    h("div",{style:card},
+      h("div",{style:{fontSize:16,fontWeight:800,color:"#0f172a",marginBottom:4}},plan.title||"Meal plan"),
+      plan.summary&&h("div",{style:planText},plan.summary),
+      plan.avg&&h("div",{style:{fontSize:11,color:"#64748b",marginTop:6}},"Daily average: ",planMacros(plan.avg),` · app goal ${goalCal.toLocaleString("en-GB")} kcal`),
+      h("div",{style:{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:6,marginTop:12}},
+        ...[["week","Week"],["cook","Cooking"],["recipes","Recipes"],["shop","Shopping"]].map(([id,label])=>h("button",{key:id,onClick:()=>{setOpenRecipe(null);setView(id);},"aria-pressed":view===id,style:{...btn(view===id?"#0f172a":"#f1f5f9",view===id?"white":"#475569"),padding:"10px 2px"}},label)))
+    ),
+
+    view==="week"&&h("div",null,
+      ...plan.days.map(d=>{
+        const isToday=d.date===todayStr();
+        return h("div",{key:d.date,style:{...card,border:isToday?"2px solid #38bdf8":"2px solid transparent"}},
+          h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:6}},
+            h("div",{style:{fontSize:14,fontWeight:800}},isToday?"Today, ":"",dayName(d.date)),
+            d.tag&&h("span",{style:pill("#e0f2fe","#0369a1")},d.tag)),
+          ...arr(d.meals).map((m,i)=>{
+            const linked=recipes.some(r=>r.id===m.recipe);
+            return h("div",{key:i,style:{display:"flex",alignItems:"center",gap:8,borderTop:"1px solid #f1f5f9"}},
+              h("div",{style:{width:68,flexShrink:0,fontSize:11,color:"#64748b",fontWeight:600}},m.slot),
+              linked
+                ?h("button",{onClick:()=>showRecipe(m.recipe),style:{flex:1,textAlign:"left",background:"none",border:"none",padding:"10px 0",fontSize:13,fontWeight:600,color:"#2563eb",cursor:"pointer"}},m.name)
+                :h("div",{style:{flex:1,padding:"10px 0",fontSize:13,fontWeight:600}},m.name));
+          }),
+          h("div",{style:{fontSize:11,color:"#64748b",borderTop:"1px solid #f1f5f9",paddingTop:7}},planMacros(d)));
+      }),
+      arr(plan.snacks).length>0&&h("div",{style:card},h("div",{style:stt},"Snacks"),...plan.snacks.map((n,i)=>h(PlanNote,{key:i,...n}))),
+      ...arr(plan.notes).map((g,i)=>h("div",{key:"n"+i,style:card},h("div",{style:stt},g.title),...arr(g.items).map((n,j)=>h(PlanNote,{key:j,...n}))))
+    ),
+
+    view==="cook"&&h("div",null,
+      ...arr(plan.cooking).map((c,i)=>h("div",{key:i,style:card},
+        h("div",{style:{fontSize:14,fontWeight:800,marginBottom:6}},c.title),
+        arr(c.steps).length>0&&h(PlanSteps,{steps:c.steps}),
+        ...arr(c.notes).map((n,j)=>h(PlanNote,{key:j,...n}))))
+    ),
+
+    view==="recipes"&&h("div",null,
+      plan.recipeNote&&h("div",{style:{...card,...planText,background:"#eff6ff",color:"#1d4ed8"}},plan.recipeNote),
+      ...recipes.map(r=>{
+        const open=openRecipe===r.id;
+        return h("div",{key:r.id,ref:open?openRef:null,style:{...card,scrollMarginTop:10}},
+          h("button",{onClick:()=>setOpenRecipe(open?null:r.id),"aria-expanded":open,style:{display:"flex",width:"100%",justifyContent:"space-between",alignItems:"center",gap:8,background:"none",border:"none",textAlign:"left",cursor:"pointer",padding:"2px 0",color:"#0f172a"}},
+            h("span",null,h("span",{style:{display:"block",fontSize:14,fontWeight:800}},r.name),h("span",{style:{display:"block",fontSize:11,color:"#64748b",marginTop:2}},planMacros(r))),
+            h("span",{style:{fontSize:14,color:"#64748b"}},open?"▾":"▸")),
+          open&&h("div",{style:{marginTop:10}},
+            h("ul",{style:{...planText,paddingLeft:20,marginBottom:10}},...arr(r.ingredients).map((x,i)=>h("li",{key:i},x))),
+            h(PlanSteps,{steps:r.steps})));
+      })
+    ),
+
+    view==="shop"&&h("div",null,
+      h("div",{style:card},
+        h("div",{style:{fontSize:13,fontWeight:700}},`${ticked} of ${itemKeys.length} bought`),
+        plan.shoppingNote&&h("div",{style:{...planText,marginTop:6}},plan.shoppingNote)),
+      ...shopping.map(g=>h("div",{key:g.group,style:card},
+        h("div",{style:stt},g.group),
+        ...arr(g.items).map(it=>{
+          const key=g.group+"|"+it,on=!!checks[key];
+          return h("label",{key:it,style:{display:"flex",alignItems:"center",gap:10,padding:"9px 0",borderBottom:"1px solid #f8fafc",fontSize:13,cursor:"pointer",color:on?"#94a3b8":"#1e293b",textDecoration:on?"line-through":"none"}},
+            h("input",{type:"checkbox",checked:on,onChange:()=>toggle(key),style:{width:18,height:18,flexShrink:0,accentColor:"#10b981"}}),it);
+        })))
+    )
+  );
+}
+
+// ─────────────────────────────────────────────
 // MAIN APP
 // ─────────────────────────────────────────────
 function App(){
@@ -638,6 +755,8 @@ function App(){
   const [progDay,setProgDay]=useState(()=>loadG("progDay","A"));
   const [progWeights,setProgWeights]=useState(()=>loadG("progWeights",{}));
   const [foodLibrary,setFoodLibrary]=useState(()=>loadG("foodLibrary",null)||seedFoodLibrary());
+
+  const [mealPlan,setMealPlan]=useState(()=>validPlan(loadG("mealPlan",null)));
 
   const [fsearch,setFsearch]=useState("");
   const [qtys,setQtys]=useState({});
@@ -688,6 +807,7 @@ function App(){
       setRebootStart(loadG("rebootStart",""));
       setProgDay(loadG("progDay","A"));
       setProgWeights(loadG("progWeights",{}));
+      setMealPlan(validPlan(loadG("mealPlan",null)));
     };
     return ()=>{window.__athleteReload=null;};
   },[viewDate]);
@@ -781,6 +901,7 @@ function App(){
   const TABS=[
     {id:"dash",  icon:"◉", label:"Today"},
     {id:"food",  icon:"⊕", label:"Food"},
+    {id:"meals", icon:"🍽", label:"Meals"},
     {id:"train", icon:"◈", label:"Train"},
     {id:"prog",  icon:"🎯", label:"Program"},
     {id:"reboot",icon:"🔥", label:"Reboot"},
@@ -1001,6 +1122,8 @@ function App(){
         )
       )
     ),
+
+    tab==="meals"&&h(MealPlan,{plan:mealPlan,goalCal:T.cal}),
 
     tab==="train"&&h("div",null,
       h("div",{style:card},
