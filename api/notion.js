@@ -1,3 +1,5 @@
+import { allowed } from "./_lock.js";
+
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || "https://athlete-proxy.vercel.app";
 // Only Notion API resources these apps actually need
 const ENDPOINT_RE = /^(pages|databases|blocks|search)(\/[A-Za-z0-9_-]+)*$/;
@@ -5,14 +7,13 @@ const ALLOWED_METHODS = new Set(["GET", "POST", "PATCH"]);
 
 export default async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", ALLOWED_ORIGIN);
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, x-app-key");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, x-app-key, x-app-secret");
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
 
   if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
-  // Optional shared-secret auth: enforced once APP_SECRET is set in Vercel env
-  if (process.env.APP_SECRET && req.headers["x-app-key"] !== process.env.APP_SECRET) {
+  if (!(await allowed(req))) {
     return res.status(401).json({ error: "Unauthorized" });
   }
 

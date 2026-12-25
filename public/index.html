@@ -253,11 +253,14 @@ const mealLustig=(m)=>LUSTIG_MEAL[String(lustigValue(m))];
 // AI FUNCTIONS
 // ─────────────────────────────────────────────
 async function callProxy(payload){
-  // The proxy authorizes requests by their origin (this app's domain), so no key
-  // is needed. A previously stored key is still sent if present, for compatibility.
-  const h={"Content-Type":"application/json"};
-  try{const k=localStorage.getItem("ath_app_key");if(k)h["x-app-key"]=k;}catch{}
-  return fetch(PROXY_URL,{method:"POST",headers:h,body:JSON.stringify(payload)});
+  // The proxy shares the lock of the sync: it needs the sync password stored on this device.
+  const send=()=>{
+    const h={"Content-Type":"application/json"};
+    try{const s=localStorage.getItem("lt_sync_secret");if(s)h["x-app-secret"]=s;}catch{}
+    return fetch(PROXY_URL,{method:"POST",headers:h,body:JSON.stringify(payload)});
+  };
+  const res=await send();
+  return res.status===401&&window.__athleteAskSecret&&window.__athleteAskSecret()?send():res;
 }
 
 async function estimateMacros(name){
@@ -1597,6 +1600,7 @@ ReactDOM.createRoot(document.getElementById("app")).render(React.createElement(A
       })
       .catch(function(e){starting=false;if(e.locked&&askSecret()){start();return;}emit('error',e.message);});
   }
+  window.__athleteAskSecret=askSecret;
   window.__athleteRetrySync=function(){if(!ready){start();return;}Object.keys(dirty).forEach(function(k){queue(k,0);});if(!Object.keys(dirty).length)start();};
   window.addEventListener('online',window.__athleteRetrySync);
   window.addEventListener('offline',function(){emit('offline','Offline — changes are saved on this device');});
