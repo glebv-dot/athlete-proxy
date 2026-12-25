@@ -813,6 +813,9 @@ function App(){
       setRebootStart(loadG("rebootStart",""));
       setProgDay(loadG("progDay","A"));
       setProgWeights(loadG("progWeights",{}));
+      setFoodLibrary(loadG("foodLibrary",null)||seedFoodLibrary());
+      setLogRange(loadG("logRange",14));
+      setStrengthEx(loadG("strengthEx",""));
       setMealPlan(validPlan(loadG("mealPlan",null)));
     };
     return ()=>{window.__athleteReload=null;};
@@ -1390,9 +1393,11 @@ ReactDOM.createRoot(document.getElementById("app")).render(React.createElement(A
 // Local-first, timestamp-aware sync. Every local mutation gets a companion
 // timestamp; startup reconciliation keeps whichever copy is newer. Failed writes
 // remain dirty and can be retried from the status pill in the header.
+// Nothing is sent until the stored data has been loaded once, and values the app
+// writes by itself while starting up are not edits: they never beat stored data.
 (function(){
   var S='https://vgurpottnlcixzjmatlz.supabase.co',K='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZndXJwb3R0bmxjaXh6am1hdGx6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkyMDc2MTMsImV4cCI6MjA5NDc4MzYxM30.60bgWxj79Md4eNZYrfnYEQgUNjQr4SJEK27QcTsoRr0',U='default',M='ath_sync_ts_';
-  var pending={},dirty={},lastSent={},ready=false,askedSecret=false,_set=Storage.prototype.setItem;
+  var pending={},dirty={},lastSent={},ready=false,starting=false,interacted=false,_set=Storage.prototype.setItem;
   function tracked(k){return k.indexOf('d4_')===0||k.indexOf('g4_')===0;}
   function emit(state,message){
     var detail={state:state,message:message,lastSynced:state==='synced'?new Date().toISOString():(window.__athleteSyncState&&window.__athleteSyncState.lastSynced)||null};
@@ -1408,13 +1413,15 @@ ReactDOM.createRoot(document.getElementById("app")).render(React.createElement(A
   function localTs(k){var v=0;try{v=Number(localStorage.getItem(M+k))||0;}catch(e){}return v;}
   function markTs(k,ts){try{_set.call(localStorage,M+k,String(ts));}catch(e){}}
   function current(k){try{return localStorage.getItem(k);}catch(e){return null;}}
-  function authFailure(status,retry){
-    if((status===401||status===403)&&!askedSecret){
-      askedSecret=true;
-      var s=prompt('Sync is locked. Enter your sync password to enable cross-device sync (Cancel = keep data on this device only):');
-      if(s){try{_set.call(localStorage,'lt_sync_secret',s);}catch(e){}askedSecret=false;retry();return true;}
-    }
-    return false;
+  ['pointerdown','keydown','input'].forEach(function(t){window.addEventListener(t,function(){interacted=true;},true);});
+  function lockedError(){var e=new Error('Sync is locked — tap to enter the password');e.locked=true;return e;}
+  function isDenied(status){return status===401||status===403;}
+  function askSecret(){
+    var had=null;try{had=localStorage.getItem('lt_sync_secret');}catch(e){}
+    var s=prompt((had?'That sync password did not work. ':'Sync is locked. ')+'Enter your sync password to enable cross-device sync (Cancel = keep data on this device only):');
+    s=s&&s.trim();if(!s)return false;
+    try{_set.call(localStorage,'lt_sync_secret',s);}catch(e){return false;}
+    return true;
   }
   function send(k,v,keepalive){
     if(!navigator.onLine){dirty[k]=true;emit('offline','Offline — changes are saved on this device');return Promise.resolve(false);}
@@ -1422,10 +1429,13 @@ ReactDOM.createRoot(document.getElementById("app")).render(React.createElement(A
     var isDay=k.indexOf('d4_')===0,tbl=isDay?'athlete_day_data':'athlete_globals',conflict=isDay?'user_id,date_key':'user_id,key';
     var ts=localTs(k)||Date.now(),stamp=new Date(ts).toISOString();
     var body=isDay?{user_id:U,date_key:k.slice(3),data:parsed,updated_at:stamp}:{user_id:U,key:k.slice(3),value:parsed,updated_at:stamp};
-    dirty[k]=true;emit('syncing','Saving changes…');
+    dirty[k]=true;
+    if(!ready)return Promise.resolve(false);
+    emit('syncing','Saving changes…');
     return fetch(S+'/rest/v1/'+tbl+'?on_conflict='+conflict,{method:'POST',headers:hdr(),keepalive:!!keepalive,body:JSON.stringify(body)})
       .then(function(r){
-        if(!r.ok){if(authFailure(r.status,function(){send(k,current(k),keepalive);}))return false;throw new Error('Supabase returned '+r.status);}
+        if(isDenied(r.status)){ready=false;start();return false;}
+        if(!r.ok)throw new Error('Supabase returned '+r.status);
         if(current(k)===v){lastSent[k]=v;delete dirty[k];}
         emit(Object.keys(dirty).length?'syncing':'synced',Object.keys(dirty).length?'More changes pending':'All changes saved');
         return true;
@@ -1436,8 +1446,11 @@ ReactDOM.createRoot(document.getElementById("app")).render(React.createElement(A
     pending[k]=setTimeout(function(){delete pending[k];var v=current(k);if(v!==null&&v!==lastSent[k])send(k,v);},delay==null?1200:delay);
   }
   Storage.prototype.setItem=function(k,v){
+    var synced=this===localStorage&&tracked(k),prev=synced?current(k):null;
     _set.call(this,k,v);
-    if(this===localStorage&&tracked(k)&&v!==lastSent[k]){markTs(k,Date.now());queue(k,ready?1200:2500);}
+    if(!synced||v===lastSent[k])return;
+    if(interacted&&v!==prev&&(ready||prev!==null))markTs(k,Date.now());
+    queue(k);
   };
   function applyRows(rows,isDay){
     var changed=false;
@@ -1454,20 +1467,34 @@ ReactDOM.createRoot(document.getElementById("app")).render(React.createElement(A
   }
   function loadTable(path,isDay){
     return fetch(S+'/rest/v1/'+path+'?user_id=eq.'+U+'&select='+(isDay?'date_key,data,updated_at':'key,value,updated_at'),{headers:hdr()})
-      .then(function(r){if(!r.ok){if(authFailure(r.status,start))return [];throw new Error('Supabase returned '+r.status);}return r.json();})
-      .then(function(rows){if(!Array.isArray(rows))throw new Error('Invalid sync response');return applyRows(rows,isDay);});
+      .then(function(r){if(isDenied(r.status))throw lockedError();if(!r.ok)throw new Error('Supabase returned '+r.status);return r.json();})
+      .then(function(rows){if(!Array.isArray(rows))throw new Error('Invalid sync response');return rows;});
+  }
+  // A locked database answers reads with no rows rather than an error, so when
+  // everything is empty, a harmless write tells "locked" from "nothing stored yet".
+  function checkAccess(){
+    return fetch(S+'/rest/v1/athlete_globals?on_conflict=user_id,key',{method:'POST',headers:hdr(),body:JSON.stringify({user_id:U,key:'syncCheck',value:true,updated_at:new Date().toISOString()})})
+      .then(function(r){if(isDenied(r.status))throw lockedError();if(!r.ok)throw new Error('Supabase returned '+r.status);});
   }
   function start(){
-    emit(navigator.onLine?'syncing':'offline',navigator.onLine?'Checking for newer data…':'Offline — using saved device data');
-    if(!navigator.onLine){ready=true;return;}
+    if(starting)return;
+    if(!navigator.onLine){emit('offline','Offline — using saved device data');return;}
+    starting=true;emit('syncing','Checking for newer data…');
     Promise.all([loadTable('athlete_day_data',true),loadTable('athlete_globals',false)])
-      .then(function(changed){ready=true;if(changed.some(Boolean)&&window.__athleteReload)window.__athleteReload();Object.keys(dirty).forEach(function(k){queue(k,0);});if(!Object.keys(dirty).length)emit('synced','All changes saved');})
-      .catch(function(e){ready=true;emit('error',e.message);});
+      .then(function(t){return t[0].length||t[1].length?t:checkAccess().then(function(){return t;});})
+      .then(function(t){
+        var changed=[applyRows(t[0],true),applyRows(t[1],false)].some(Boolean);
+        starting=false;ready=true;
+        if(changed&&window.__athleteReload)window.__athleteReload();
+        Object.keys(dirty).forEach(function(k){queue(k,0);});
+        if(!Object.keys(dirty).length)emit('synced','All changes saved');
+      })
+      .catch(function(e){starting=false;if(e.locked&&askSecret()){start();return;}emit('error',e.message);});
   }
-  window.__athleteRetrySync=function(){Object.keys(dirty).forEach(function(k){queue(k,0);});if(!Object.keys(dirty).length)start();};
+  window.__athleteRetrySync=function(){if(!ready){start();return;}Object.keys(dirty).forEach(function(k){queue(k,0);});if(!Object.keys(dirty).length)start();};
   window.addEventListener('online',window.__athleteRetrySync);
   window.addEventListener('offline',function(){emit('offline','Offline — changes are saved on this device');});
-  window.addEventListener('pagehide',function(){Object.keys(dirty).forEach(function(k){clearTimeout(pending[k]);var v=current(k);if(v!==null&&v!==lastSent[k])send(k,v,true);});});
+  window.addEventListener('pagehide',function(){if(!ready)return;Object.keys(dirty).forEach(function(k){clearTimeout(pending[k]);var v=current(k);if(v!==null&&v!==lastSent[k])send(k,v,true);});});
   window.addEventListener('load',start);
 })();
 </script>
