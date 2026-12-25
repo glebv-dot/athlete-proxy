@@ -206,6 +206,9 @@ const exsForDay=(d,date)=>{
 // ─────────────────────────────────────────────
 // LUSTIG SCORE
 // ─────────────────────────────────────────────
+// Lean gain from ~85 kg towards 90 kg: maintenance (~2350 kcal, from logs) + ~250.
+// calMin = minimum program: hold current weight. Sugar ≈ 9% of calories.
+const TARGETS={cal:2600,calMin:2350,protein:170,sugar:60,sugarGood:45,omega3:1.5,lt:400,creatine:5000,magnesium:400};
 function calcLustig(meals,sugar){
   if(!meals||!meals.length)return{score:0,label:"No data",color:"#94a3b8"};
   let weighted=0,totalWeight=0;
@@ -215,7 +218,7 @@ function calcLustig(meals,sugar){
     totalWeight+=weight;
   });
   const avg=totalWeight?weighted/totalWeight:0;
-  const sugarAdjustment=sugar<=25?0.5:sugar<=35?0:sugar<=50?-1:sugar<=75?-2:-3;
+  const sugarAdjustment=sugar<=TARGETS.sugarGood?0.5:sugar<=TARGETS.sugar?0:sugar<=75?-1:sugar<=100?-2:-3;
   const sc=Math.max(0,Math.min(10,Math.round(((avg+2)/4)*10+sugarAdjustment)));
   return{score:sc,label:sc>=8?"Excellent":sc>=6?"Good":sc>=4?"Fair":"Poor",color:sc>=8?"#10b981":sc>=6?"#f59e0b":sc>=4?"#f97316":"#ef4444"};
 }
@@ -706,8 +709,8 @@ function App(){
   const lt=day.ltheanine;
   const cr=day.creatine;
   const mg=day.magnesium||0;
-  const T={cal:2800,protein:170,sugar:35,omega3:1.5,lt:400,creatine:5000,magnesium:400};
-  const sc=tot.sugar<=25?"#10b981":tot.sugar<=35?"#f59e0b":"#ef4444";
+  const T=TARGETS;
+  const sc=tot.sugar<=T.sugarGood?"#10b981":tot.sugar<=T.sugar?"#f59e0b":"#ef4444";
   const done=exs.filter(e=>e.done).length;
   const lustig=calcLustig(day.meals,tot.sugar);
   const today=new Date().toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"});
@@ -832,6 +835,7 @@ function App(){
           h(Ring,{val:o3,max:T.omega3,color:"#8b5cf6",label:"Omega-3",sub:"g"})
         ),
         h(Bar,{label:"Calories",val:tot.cal,max:T.cal,color:"#3b82f6",unit:" kcal"}),
+        h("div",{style:{fontSize:10,color:"#64748b",margin:"-4px 0 8px"}},tot.cal>=T.calMin?`✓ Minimum to hold weight reached (${T.calMin} kcal)`:`Minimum to hold weight: ${T.calMin} kcal · ${Math.round(T.calMin-tot.cal)} to go`),
         h(Bar,{label:"Protein",val:tot.protein,max:T.protein,color:"#10b981",unit:"g"}),
         h(Bar,{label:"Sugar",val:tot.sugar,max:T.sugar,color:sc,unit:"g"}),
         h(Bar,{label:"L-Theanine",val:lt,max:T.lt,color:"#06b6d4",unit:"mg"}),
@@ -1232,7 +1236,7 @@ function App(){
               ),
               chartEligible&&h("div",{style:{display:"flex",gap:6,alignItems:"center"}},
                 lg&&h("span",{style:{fontSize:11,fontWeight:700,color:lg.color}},lg.score),
-                h("span",{style:pill(mt.sugar<=50?"#f0fdf4":"#fef2f2",mt.sugar<=50?"#16a34a":"#ef4444")},mt.sugar<=50?"✓":"⚠")
+                h("span",{style:pill(mt.sugar<=T.sugar?"#f0fdf4":"#fef2f2",mt.sugar<=T.sugar?"#16a34a":"#ef4444")},mt.sugar<=T.sugar?"✓":"⚠")
               )
             )
           );
