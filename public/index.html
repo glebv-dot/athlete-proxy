@@ -657,14 +657,17 @@ ${exLines}${day.notes?"\nNotes:\n  "+day.notes:""}`;
 //   {id, iter, salt, iv, data}
 // The password is entered once per device and never synced. Decrypted shape:
 //   {id, title, summary, avg:{cal,protein},
-//    days:[{date:"YYYY-MM-DD", tag, cal, protein, meals:[{slot, name, recipe}],
-//           extra:{name, cal, protein}}],   extra = optional snack the user can add
+//    days:[{date:"YYYY-MM-DD", tag, cal, protein, meals:[{slot, name, recipe, food}],
+//           extra:{name, cal, protein, food}}],   extra = optional snack the user can add
+//    evening:{title, note, recipes:[id]},   high-calorie meals to end a day with
 //    snacks:[{title,text}],
 //    cooking:[{title, steps:[""], notes:[{title,text}]}],
-//    recipeNote, recipes:[{id, name, cal, protein, ingredients:[""], steps:[""]}],
+//    recipeNote, recipes:[{id, name, cal, protein, fat, sugar, omega3, ingredients:[""], steps:[""]}],
 //    shoppingNote, shopping:[{group, items:[""]}],
 //    notes:[{title, items:[{title, text, url}]}]}
 // meals[].recipe is a recipes[].id. Every part except id and days is optional.
+// food:{name, cal, protein, fat, sugar, omega3} is one portion of something without a recipe.
+// The "+" button needs fat and sugar, so it is hidden where the plan leaves them out.
 // Ticked shopping items and added extras are kept in "mealPlanChecks" by position,
 // not by name, because that value is not encrypted. They reset with a new id.
 // ─────────────────────────────────────────────
@@ -684,6 +687,15 @@ const loadPlanChecks=plan=>{const c=loadG("mealPlanChecks",null);return plan&&c&
 const planText={fontSize:13,color:"#334155",lineHeight:1.55};
 const planMacros=x=>[x.cal&&`${x.cal.toLocaleString("en-GB")} kcal`,x.protein&&`${x.protein} g protein`].filter(Boolean).join(" · ");
 
+const planFood=x=>x&&x.name&&["cal","protein","fat","sugar"].every(k=>Number.isFinite(x[k]))?x:null;
+
+// Adds one portion to the Food Library. Removing it is done in the Food tab.
+function PlanAdd({food,isSaved,onAdd}){
+  if(!planFood(food))return null;
+  const saved=isSaved(food);
+  return h("button",{onClick:()=>onAdd(food),disabled:saved,"aria-label":saved?`${food.name} is in your Food Library`:`Add ${food.name} to your Food Library`,
+    style:{width:36,height:36,margin:"4px 0",flexShrink:0,borderRadius:10,border:"none",padding:0,fontSize:saved?15:20,fontWeight:700,lineHeight:1,cursor:saved?"default":"pointer",background:saved?"#d1fae5":"#e0f2fe",color:saved?"#047857":"#0369a1"}},saved?"✓":"+");
+}
 function PlanNote({title,text,url}){
   const safeUrl=/^https:\/\//.test(url||"")?url:null;
   return h("div",{style:{...planText,padding:"5px 0"}},
@@ -697,7 +709,7 @@ function PlanSteps({steps}){
 }
 
 // Opens the stored plan with this device's password, or asks for it
-function MealPlanTab({stored,goalCal}){
+function MealPlanTab({stored,...props}){
   const [plan,setPlan]=useState(null);
   const [state,setState]=useState("opening"); // opening | locked | wrong | open
   const [entry,setEntry]=useState("");
@@ -714,7 +726,7 @@ function MealPlanTab({stored,goalCal}){
     if(!stored||!saved){setPlan(null);setState("locked");return;}
     open(saved,false);
   },[stored&&stored.data]);
-  if(!stored||state==="open")return h(MealPlan,{plan:stored?plan:null,goalCal});
+  if(!stored||state==="open")return h(MealPlan,{plan:stored?plan:null,...props});
   const submit=()=>{const v=entry.trim();if(v)open(v,true);};
   return h("div",{style:card},
     h("div",{style:stt},"Meal Plan"),
@@ -727,9 +739,10 @@ function MealPlanTab({stored,goalCal}){
         h("button",{type:"submit",disabled:!entry.trim(),style:{...btn(entry.trim()?"#0f172a":"#cbd5e1","white"),width:"100%",padding:12}},"Open plan")));
 }
 
-function MealPlan({plan,goalCal}){
+function MealPlan({plan,goalCal,isSaved,onAdd}){
   const [view,setView]=useState("week");
   const [openRecipe,setOpenRecipe]=useState(null);
+  const [showEvening,setShowEvening]=useState(false);
   const [checks,setChecks]=useState(()=>loadPlanChecks(plan));
   const openRef=useRef();
   useEffect(()=>{setChecks(loadPlanChecks(plan));},[plan]);
@@ -742,6 +755,9 @@ function MealPlan({plan,goalCal}){
   // Saved on tap, not in an effect, so opening the tab never overwrites another device's ticks
   const toggle=key=>{const next={...checks};if(next[key])delete next[key];else next[key]=true;setChecks(next);saveG("mealPlanChecks",{id:plan.id,items:next});};
   const showRecipe=id=>{setOpenRecipe(id);setView("recipes");};
+  const recipeOf=id=>recipes.find(r=>r.id===id);
+  const add=food=>h(PlanAdd,{food,isSaved,onAdd});
+  const evening=arr(plan.evening&&plan.evening.recipes).map(recipeOf).filter(Boolean);
   const itemKeys=shopping.flatMap((g,gi)=>arr(g.items).map((it,i)=>gi+"."+i));
   const ticked=itemKeys.filter(k=>checks[k]).length;
   const dayName=d=>new Date(d+"T12:00:00").toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"});
@@ -756,6 +772,15 @@ function MealPlan({plan,goalCal}){
     ),
 
     view==="week"&&h("div",null,
+      evening.length>0&&h("div",{style:card},
+        h("button",{onClick:()=>setShowEvening(!showEvening),"aria-expanded":showEvening,style:{display:"flex",width:"100%",justifyContent:"space-between",alignItems:"center",gap:8,background:"none",border:"none",textAlign:"left",cursor:"pointer",padding:"2px 0",color:"#0f172a"}},
+          h("span",null,h("span",{style:{display:"block",fontSize:14,fontWeight:800}},plan.evening.title||"High-calorie evening meals"),h("span",{style:{display:"block",fontSize:11,color:"#64748b",marginTop:2}},"For days when protein is done but calories are short")),
+          h("span",{style:{fontSize:14,color:"#64748b"}},showEvening?"▾":"▸")),
+        showEvening&&h("div",{style:{marginTop:8}},
+          plan.evening.note&&h("div",{style:{...planText,marginBottom:6}},plan.evening.note),
+          ...evening.map(r=>h("div",{key:r.id,style:{display:"flex",alignItems:"center",gap:8,borderTop:"1px solid #f1f5f9"}},
+            h("button",{onClick:()=>showRecipe(r.id),style:{flex:1,textAlign:"left",background:"none",border:"none",padding:"10px 0",fontSize:13,fontWeight:600,color:"#2563eb",cursor:"pointer"}},r.name,h("span",{style:{display:"block",fontSize:11,fontWeight:400,color:"#64748b",marginTop:2}},planMacros(r))),
+            add(r))))),
       ...plan.days.map(d=>{
         const isToday=d.date===todayStr();
         const extraKey="extra|"+d.date,extraOn=!!(d.extra&&checks[extraKey]);
@@ -765,16 +790,19 @@ function MealPlan({plan,goalCal}){
             h("div",{style:{fontSize:14,fontWeight:800}},isToday?"Today, ":"",dayName(d.date)),
             d.tag&&h("span",{style:pill("#e0f2fe","#0369a1")},d.tag)),
           ...arr(d.meals).map((m,i)=>{
-            const linked=recipes.some(r=>r.id===m.recipe);
+            const linked=recipeOf(m.recipe);
             return h("div",{key:i,style:{display:"flex",alignItems:"center",gap:8,borderTop:"1px solid #f1f5f9"}},
               h("div",{style:{width:68,flexShrink:0,fontSize:11,color:"#64748b",fontWeight:600}},m.slot),
               linked
                 ?h("button",{onClick:()=>showRecipe(m.recipe),style:{flex:1,textAlign:"left",background:"none",border:"none",padding:"10px 0",fontSize:13,fontWeight:600,color:"#2563eb",cursor:"pointer"}},m.name)
-                :h("div",{style:{flex:1,padding:"10px 0",fontSize:13,fontWeight:600}},m.name));
+                :h("div",{style:{flex:1,padding:"10px 0",fontSize:13,fontWeight:600}},m.name),
+              add(m.food||linked));
           }),
-          d.extra&&h("label",{style:{display:"flex",alignItems:"center",gap:10,padding:"9px 0",borderTop:"1px solid #f1f5f9",fontSize:13,cursor:"pointer"}},
-            h("input",{type:"checkbox",checked:extraOn,onChange:()=>toggle(extraKey),style:{width:18,height:18,flexShrink:0,accentColor:"#10b981"}}),
-            h("span",null,d.extra.name,h("span",{style:{display:"block",fontSize:11,color:"#64748b"}},"+",planMacros(d.extra)))),
+          d.extra&&h("div",{style:{display:"flex",alignItems:"center",gap:8,borderTop:"1px solid #f1f5f9"}},
+            h("label",{style:{flex:1,display:"flex",alignItems:"center",gap:10,padding:"9px 0",fontSize:13,cursor:"pointer"}},
+              h("input",{type:"checkbox",checked:extraOn,onChange:()=>toggle(extraKey),style:{width:18,height:18,flexShrink:0,accentColor:"#10b981"}}),
+              h("span",null,d.extra.name,h("span",{style:{display:"block",fontSize:11,color:"#64748b"}},"+",planMacros(d.extra)))),
+            add(d.extra.food)),
           h("div",{style:{fontSize:11,color:"#64748b",borderTop:"1px solid #f1f5f9",paddingTop:7}},planMacros(total)));
       }),
       arr(plan.snacks).length>0&&h("div",{style:card},h("div",{style:stt},"Snacks"),...plan.snacks.map((n,i)=>h(PlanNote,{key:i,...n}))),
@@ -793,9 +821,11 @@ function MealPlan({plan,goalCal}){
       ...recipes.map(r=>{
         const open=openRecipe===r.id;
         return h("div",{key:r.id,ref:open?openRef:null,style:{...card,scrollMarginTop:10}},
-          h("button",{onClick:()=>setOpenRecipe(open?null:r.id),"aria-expanded":open,style:{display:"flex",width:"100%",justifyContent:"space-between",alignItems:"center",gap:8,background:"none",border:"none",textAlign:"left",cursor:"pointer",padding:"2px 0",color:"#0f172a"}},
+          h("div",{style:{display:"flex",alignItems:"center",gap:10}},
+          h("button",{onClick:()=>setOpenRecipe(open?null:r.id),"aria-expanded":open,style:{display:"flex",flex:1,justifyContent:"space-between",alignItems:"center",gap:8,background:"none",border:"none",textAlign:"left",cursor:"pointer",padding:"2px 0",color:"#0f172a"}},
             h("span",null,h("span",{style:{display:"block",fontSize:14,fontWeight:800}},r.name),h("span",{style:{display:"block",fontSize:11,color:"#64748b",marginTop:2}},planMacros(r))),
             h("span",{style:{fontSize:14,color:"#64748b"}},open?"▾":"▸")),
+          add(r)),
           open&&h("div",{style:{marginTop:10}},
             h("ul",{style:{...planText,paddingLeft:20,marginBottom:10}},...arr(r.ingredients).map((x,i)=>h("li",{key:i},x))),
             h(PlanSteps,{steps:r.steps})));
@@ -927,12 +957,15 @@ function App(){
   const delFood=(id)=>setDay(p=>{const m=p.meals.find(x=>x.id===id);return{...p,coffees:m&&isCoffee(m.name)?Math.max(0,(p.coffees||0)-1):p.coffees,meals:p.meals.filter(x=>x.id!==id)};});
   const normalizedFoodName=(name)=>String(name||"").trim().toLowerCase();
   const isMealSaved=(meal)=>foodLibrary.some(f=>normalizedFoodName(f.name)===normalizedFoodName(meal.name));
+  const libraryItem=(meal,rank)=>({id:`custom_${Date.now()}`,name:String(meal.name||"Saved food").trim(),cal:+meal.cal||0,protein:+meal.protein||0,sugar:+meal.sugar||0,fat:+meal.fat||0,omega3:+meal.omega3||0,per:1,def:1,rank});
   const toggleMealLibrary=(meal)=>{
     const key=normalizedFoodName(meal.name);
     setFoodLibrary(p=>p.some(f=>normalizedFoodName(f.name)===key)
       ?p.filter(f=>normalizedFoodName(f.name)!==key)
-      :[...p,{id:`custom_${Date.now()}`,name:String(meal.name||"Saved food").trim(),cal:+meal.cal||0,protein:+meal.protein||0,sugar:+meal.sugar||0,fat:+meal.fat||0,omega3:+meal.omega3||0,per:1,def:1,rank:p.length+1}]);
+      :[...p,libraryItem(meal,p.length+1)]);
   };
+  // Only ever adds, so a second tap or an existing food changes nothing
+  const addPlanFood=(food)=>{if(!isMealSaved(food))setFoodLibrary(p=>p.some(f=>normalizedFoodName(f.name)===normalizedFoodName(food.name))?p:[...p,libraryItem(food,p.length+1)]);};
   const updateLibraryFood=(id,updated)=>setFoodLibrary(p=>p.map(f=>f.id===id?updated:f));
   const deleteLibraryFood=(id)=>setFoodLibrary(p=>p.filter(f=>f.id!==id));
 
@@ -1205,7 +1238,7 @@ function App(){
       )
     ),
 
-    tab==="meals"&&h(MealPlanTab,{stored:mealPlan,goalCal:T.cal}),
+    tab==="meals"&&h(MealPlanTab,{stored:mealPlan,goalCal:T.cal,isSaved:isMealSaved,onAdd:addPlanFood}),
 
     tab==="train"&&h("div",null,
       h("div",{style:card},
